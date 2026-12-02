@@ -1,8 +1,8 @@
 //! What a listed document can be done to, without opening it.
 
+use arto_types::Location;
 use dioxus::prelude::*;
 use rust_i18n::t;
-use std::path::PathBuf;
 
 use crate::components::bookmark_button::BookmarkButton;
 use crate::components::icon::{Icon, IconName};
@@ -19,7 +19,7 @@ use crate::state::AppState;
 /// touched the row.
 #[component]
 pub fn RowActions(
-    path: PathBuf,
+    location: Location,
     /// Whether this row can be forgotten.
     ///
     /// Forgetting drops a document from the reading history, so it is offered
@@ -50,6 +50,7 @@ pub fn RowActions(
 ) -> Element {
     let mut state = use_context::<AppState>();
     let mut copied = use_signal(|| false);
+    let Location::Local(path) = location.clone();
 
     rsx! {
         div {
@@ -119,10 +120,10 @@ pub fn RowActions(
                     class: "left-sidebar-row-action",
                     title: t!("sidebar.row_actions.forget").to_string(),
                     onclick: {
-                        let path = path.clone();
+                        let location = location.clone();
                         move |evt: Event<MouseData>| {
                             evt.stop_propagation();
-                            crate::visits::forget_visit(&path);
+                            crate::visits::forget_visit(&location);
                         }
                     },
                     Icon { name: IconName::Trash, size: 12 }
@@ -134,16 +135,16 @@ pub fn RowActions(
                     class: "left-sidebar-row-action left-sidebar-row-action-shown",
                     title: if place { t!("sidebar.row_actions.remove_from_places").to_string() } else { t!("sidebar.row_actions.remove_from_starred").to_string() },
                     onclick: {
-                        let path = path.clone();
+                        let location = location.clone();
                         move |evt: Event<MouseData>| {
                             evt.stop_propagation();
-                            crate::bookmarks::toggle_bookmark(&path);
+                            crate::bookmarks::toggle_bookmark(location.clone());
                         }
                     },
                     Icon { name: IconName::Trash, size: 12 }
                 }
             } else {
-                BookmarkButton { path: path.clone(), size: 12 }
+                BookmarkButton { location: location.clone(), size: 12 }
             }
         }
     }

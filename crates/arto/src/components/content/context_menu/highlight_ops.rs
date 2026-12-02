@@ -67,7 +67,7 @@ pub(super) fn HighlightItems(
                 icon: Some(IconName::Trash),
                 shortcut: remove,
                 on_click: move |_| {
-                    if let Some(file) = state.current_file() {
+                    if let Some(file) = state.current_location() {
                         let ids: Vec<HighlightId> =
                             highlight_ids.iter().cloned().map(HighlightId::from).collect();
                         crate::highlights::remove_highlights(&file, &ids);

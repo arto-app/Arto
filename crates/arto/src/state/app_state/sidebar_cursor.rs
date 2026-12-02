@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use super::sidebar::{Group, PanelRow, TreeRow};
 use crate::utils::file::is_markdown_file;
+use arto_types::Location;
 
 /// Maximum recursion depth for directory traversal.
 /// Prevents unbounded recursion from symlink cycles or extremely deep trees.
@@ -23,17 +24,22 @@ const MAX_DEPTH: usize = 128;
 /// Respects `show_all_files` (hides non-markdown files when false) and only
 /// recurses into expanded directories.
 pub fn visible_items_in_roots(
-    roots: &[PanelRow],
+    roots: &[(Group, PathBuf)],
     expanded: &HashSet<TreeRow>,
     show_all_files: bool,
 ) -> Vec<PanelRow> {
     let mut items = Vec::new();
     for (group, root) in roots {
-        items.push((*group, root.clone()));
+        items.push((*group, Location::Local(root.clone())));
         // A shut root is one row, not a subtree. The rows under it are not
         // drawn, and a cursor that walked them would disappear into a folder
         // nobody had opened.
-        if expanded.contains(&(*group, root.clone(), root.clone())) {
+        let key = (
+            *group,
+            Location::Local(root.clone()),
+            Location::Local(root.clone()),
+        );
+        if expanded.contains(&key) {
             collect_visible(*group, root, root, expanded, show_all_files, &mut items, 0);
         }
     }
@@ -82,12 +88,13 @@ fn collect_visible(
             continue;
         }
 
-        out.push((group, child.clone()));
+        out.push((group, Location::Local(child.clone())));
 
         // Recurse into expanded directories. The row is the root it descends
         // from as well as its path: one folder can be drawn under two roots,
         // open in one and shut in the other.
-        if is_dir && expanded.contains(&(group, root.to_path_buf(), child.clone())) {
+        let key = (group, Location::from(root), Location::Local(child.clone()));
+        if is_dir && expanded.contains(&key) {
             collect_visible(
                 group,
                 root,
@@ -146,11 +153,13 @@ pub fn move_up<T: Clone + PartialEq>(current: &Option<T>, items: &[T]) -> Option
 /// Used for the "collapse" action: when cursor is on a file or collapsed directory,
 /// move cursor to its parent directory in the tree.
 pub fn find_parent_dir(current: &PanelRow, items: &[PanelRow]) -> Option<PanelRow> {
-    let (group, path) = current;
-    let parent = path.parent()?;
+    let (group, location) = current;
+    let parent = match location {
+        Location::Local(path) => Location::Local(path.parent()?.to_path_buf()),
+    };
     items
         .iter()
-        .find(|(row_group, row)| row_group == group && row == parent)
+        .find(|(row_group, row)| row_group == group && *row == parent)
         .cloned()
 }
 
@@ -169,7 +178,7 @@ mod tests {
     ) -> Vec<PathBuf> {
         rows(root, expanded, show_all_files)
             .into_iter()
-            .map(|(_, path)| path)
+            .map(|(_, Location::Local(path))| path)
             .collect()
     }
 
@@ -253,7 +262,7 @@ mod tests {
             false,
         );
 
-        assert_eq!(items, vec![(Group::Current, root.to_path_buf())]);
+        assert_eq!(items, vec![(Group::Current, Location::from(root))]);
     }
 
     #[test]
@@ -261,13 +270,13 @@ mod tests {
         let tmp = setup_test_tree();
         let root = tmp.path();
         let mut expanded = HashSet::new();
-        expanded.insert((Group::Current, root.to_path_buf(), root.to_path_buf()));
+        expanded.insert((Group::Current, Location::from(root), Location::from(root)));
 
         let items =
             visible_items_in_roots(&[(Group::Current, root.to_path_buf())], &expanded, false);
 
         assert!(items.len() > 1);
-        assert_eq!(items[0], (Group::Current, root.to_path_buf()));
+        assert_eq!(items[0], (Group::Current, Location::from(root)));
     }
 
     #[test]
@@ -275,7 +284,11 @@ mod tests {
         let tmp = setup_test_tree();
         let root = tmp.path();
         let mut expanded = HashSet::new();
-        expanded.insert((Group::Current, root.to_path_buf(), root.join("alpha")));
+        expanded.insert((
+            Group::Current,
+            Location::from(root),
+            Location::from(root.join("alpha")),
+        ));
 
         let items = visible_items(root, &expanded, false);
 
@@ -305,10 +318,22 @@ mod tests {
         use crate::visits::Bucket;
 
         let items = vec![
-            (Group::Day(Bucket::Today), PathBuf::from("/a.md")),
-            (Group::Day(Bucket::Today), PathBuf::from("/b.md")),
-            (Group::Day(Bucket::Yesterday), PathBuf::from("/a.md")),
-            (Group::Day(Bucket::Yesterday), PathBuf::from("/c.md")),
+            (
+                Group::Day(Bucket::Today),
+                Location::from(Path::new("/a.md")),
+            ),
+            (
+                Group::Day(Bucket::Today),
+                Location::from(Path::new("/b.md")),
+            ),
+            (
+                Group::Day(Bucket::Yesterday),
+                Location::from(Path::new("/a.md")),
+            ),
+            (
+                Group::Day(Bucket::Yesterday),
+                Location::from(Path::new("/c.md")),
+            ),
         ];
 
         let mut at = Some(items[0].clone());
@@ -408,7 +433,7 @@ mod tests {
 
     /// A row, in the group the tree's own rows are in.
     fn row(path: &str) -> PanelRow {
-        (Group::Current, PathBuf::from(path))
+        (Group::Current, Location::from(Path::new(path)))
     }
 
     #[test]
@@ -444,22 +469,31 @@ mod tests {
         // The same folder is drawn in both groups; going up from a row in one
         // of them must not land in the other.
         let items = vec![
-            (Group::Current, PathBuf::from("/w/arto")),
-            (Group::Current, PathBuf::from("/w/arto/docs")),
-            (Group::Bookmark, PathBuf::from("/w/arto")),
+            (Group::Current, Location::from(Path::new("/w/arto"))),
+            (Group::Current, Location::from(Path::new("/w/arto/docs"))),
+            (Group::Bookmark, Location::from(Path::new("/w/arto"))),
         ];
 
         assert_eq!(
-            find_parent_dir(&(Group::Current, PathBuf::from("/w/arto/docs")), &items),
-            Some((Group::Current, PathBuf::from("/w/arto")))
+            find_parent_dir(
+                &(Group::Current, Location::from(Path::new("/w/arto/docs"))),
+                &items
+            ),
+            Some((Group::Current, Location::from(Path::new("/w/arto"))))
         );
         assert_eq!(
-            find_parent_dir(&(Group::Bookmark, PathBuf::from("/w/arto/docs")), &items),
-            Some((Group::Bookmark, PathBuf::from("/w/arto")))
+            find_parent_dir(
+                &(Group::Bookmark, Location::from(Path::new("/w/arto/docs"))),
+                &items
+            ),
+            Some((Group::Bookmark, Location::from(Path::new("/w/arto"))))
         );
         // …and the group with no such parent drawn in it has nowhere to go.
         assert_eq!(
-            find_parent_dir(&(Group::Flat, PathBuf::from("/w/arto/docs")), &items),
+            find_parent_dir(
+                &(Group::Flat, Location::from(Path::new("/w/arto/docs"))),
+                &items
+            ),
             None
         );
     }

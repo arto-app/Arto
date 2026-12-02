@@ -7,9 +7,9 @@
 //! A file name alone does not say which of three `README.md`s it is, so each
 //! row carries the folder it sits in.
 
+use arto_types::Location;
 use dioxus::prelude::*;
 use rust_i18n::t;
-use std::path::PathBuf;
 
 use crate::bookmarks::{move_bookmark, BOOKMARKS};
 use crate::components::document_name::DocumentName;
@@ -28,7 +28,7 @@ struct StarredDocument {
     /// Where it sits in the whole bookmark list, folders included: the order a
     /// drag rearranges is that list's, not this face's view of it.
     index: usize,
-    path: PathBuf,
+    location: Location,
     exists: bool,
 }
 
@@ -42,7 +42,7 @@ fn load_starred() -> Vec<StarredDocument> {
         .filter(|(_, bookmark)| !bookmark.is_dir())
         .map(|(index, bookmark)| StarredDocument {
             index,
-            path: bookmark.path.clone(),
+            location: bookmark.location.clone(),
             exists: bookmark.exists(),
         })
         .collect()
@@ -58,11 +58,11 @@ pub fn StarredFace() -> Element {
 
     let mut starred = use_signal(load_starred);
     // What is being dragged, and the row it is resting on. Both carry the
-    // position they were drawn at as well as the path: the position says which
+    // position they were drawn at as well as the location: the position says which
     // way the row is travelling, and that is what decides which side of the
     // row it lands on.
-    let mut dragging = use_signal(|| None::<DragRow>);
-    let mut drop_target = use_signal(|| None::<DragRow>);
+    let mut dragging = use_signal(|| None::<DragRow<Location>>);
+    let mut drop_target = use_signal(|| None::<DragRow<Location>>);
 
     use_future(move || async move {
         let mut rx = BOOKMARKS.subscribe();
@@ -71,7 +71,7 @@ pub fn StarredFace() -> Element {
         }
     });
 
-    let current = state.current_file();
+    let current = state.current_location();
     let focused = *state.focused_panel.read() == FocusedPanel::Panel;
     let cursor = state.panel_cursor.read().clone();
     let rows = starred.read().clone();
@@ -103,16 +103,16 @@ pub fn StarredFace() -> Element {
                     },
                     for row in rows.iter() {
                         StarredRow {
-                            key: "{row.path.display()}",
+                            key: "{row.location}",
                             index: row.index,
-                            path: row.path.clone(),
+                            location: row.location.clone(),
                             exists: row.exists,
                             is_dragging: dragging.read().as_ref().map(|(index, _)| *index) == Some(row.index),
                             drop_side: drop_side(&dragging.read(), &drop_target.read(), row.index),
                             is_keyboard_focused: focused
-                                && cursor.as_ref().is_some_and(|(_, at)| *at == row.path),
-                            is_current: current.as_deref() == Some(row.path.as_path()),
-                            on_click: move |path: PathBuf| state.open_from_panel(&path),
+                                && cursor.as_ref().is_some_and(|(_, at)| *at == row.location),
+                            is_current: current.as_ref() == Some(&row.location),
+                            on_click: move |location: Location| state.open_from_panel(location),
                             on_drag_start: move |row| dragging.set(Some(row)),
                             on_drag_over: move |row| {
                                 if dragging.read().is_some() {
@@ -139,7 +139,7 @@ pub fn StarredFace() -> Element {
 #[component]
 fn StarredRow(
     index: usize,
-    path: PathBuf,
+    location: Location,
     /// Whether the file is still there, read when the bookmarks changed rather
     /// than on every render.
     exists: bool,
@@ -150,14 +150,14 @@ fn StarredRow(
     is_keyboard_focused: bool,
     /// Whether this is the document the window is reading.
     is_current: bool,
-    on_click: EventHandler<PathBuf>,
-    on_drag_start: EventHandler<DragRow>,
-    on_drag_over: EventHandler<DragRow>,
+    on_click: EventHandler<Location>,
+    on_drag_start: EventHandler<DragRow<Location>>,
+    on_drag_over: EventHandler<DragRow<Location>>,
     on_drag_leave: EventHandler<()>,
     on_drag_end: EventHandler<()>,
 ) -> Element {
     let state = use_context::<AppState>();
-    let last_read = crate::visits::last_read(&path)
+    let last_read = crate::visits::last_read(&location)
         .map(|at| crate::visits::short_when(at, chrono::Local::now()))
         .unwrap_or_default();
 
@@ -171,18 +171,18 @@ fn StarredRow(
             class: if is_current { "active" },
             draggable: "true",
             ondragstart: {
-                let path = path.clone();
+                let location = location.clone();
                 move |evt: Event<DragData>| {
                     evt.stop_propagation();
-                    on_drag_start.call((index, path.clone()));
+                    on_drag_start.call((index, location.clone()));
                 }
             },
             ondragover: {
-                let path = path.clone();
+                let location = location.clone();
                 move |evt: Event<DragData>| {
                     evt.stop_propagation();
                     evt.prevent_default();
-                    on_drag_over.call((index, path.clone()));
+                    on_drag_over.call((index, location.clone()));
                 }
             },
             ondragleave: move |evt: Event<DragData>| {
@@ -194,19 +194,19 @@ fn StarredRow(
                 on_drag_end.call(());
             },
             onclick: {
-                let path = path.clone();
+                let location = location.clone();
                 move |_| {
                     if exists {
-                        on_click.call(path.clone());
+                        on_click.call(location.clone());
                     }
                 }
             },
             oncontextmenu: {
-                let path = path.clone();
+                let location = location.clone();
                 move |evt: Event<MouseData>| {
                     open_row_context_menu(
                         state,
-                        &path,
+                        &location,
                         SidebarItemKind::File,
                         SidebarRowRole::Entry,
                         &evt,
@@ -218,7 +218,7 @@ fn StarredRow(
 
             span {
                 class: "left-sidebar-tree-label",
-                DocumentName { path: path.clone() }
+                DocumentName { location: location.clone() }
             }
 
             // When it was last read. The first thing to go when the panel is
@@ -227,7 +227,7 @@ fn StarredRow(
                 span { class: "left-sidebar-row-when", "{last_read}" }
             }
 
-            RowActions { path: path.clone(), starred: true }
+            RowActions { location: location.clone(), starred: true }
         }
     }
 }

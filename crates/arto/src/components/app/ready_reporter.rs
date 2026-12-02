@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use arto_types::Location;
 
 use arto_lsp::AppliedResult;
 use dioxus::desktop::tao::window::WindowId;
@@ -91,7 +91,7 @@ async fn report_pending(state: AppState, window_id: WindowId) {
 /// which releases the launches rather than stranding them.
 async fn report_once_drawn(state: AppState, window_id: WindowId, waiting: Vec<ready::Waiting>) {
     let file = shown_file(state);
-    let (responders, superseded) = ready::split_by_shown_file(waiting, file.as_deref());
+    let (responders, superseded) = ready::split_by_shown_file(waiting, file.as_ref());
     if !superseded.is_empty() {
         tracing::debug!(
             ?window_id,
@@ -153,9 +153,7 @@ async fn report_once_drawn(state: AppState, window_id: WindowId, waiting: Vec<re
         })();
     "#});
 
-    let marked = file
-        .as_ref()
-        .map(|file| file.to_string_lossy().into_owned());
+    let marked = file.as_ref().map(|location| location.to_string());
     let answered = match drawn.send(marked) {
         Ok(()) => {
             tokio::time::timeout(DRAW_TIMEOUT, async {
@@ -203,12 +201,12 @@ async fn report_once_drawn(state: AppState, window_id: WindowId, waiting: Vec<re
     }
 }
 
-fn shown_file(state: AppState) -> Option<PathBuf> {
-    state.document.peek().file().map(Path::to_path_buf)
+fn shown_file(state: AppState) -> Option<Location> {
+    state.document.peek().location().cloned()
 }
 
 /// Resolves once the window shows another file than `file`.
-async fn moved_on(state: AppState, file: Option<PathBuf>) {
+async fn moved_on(state: AppState, file: Option<Location>) {
     // Polled: the document is a signal, which offers nothing to await.
     while shown_file(state) == file {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;

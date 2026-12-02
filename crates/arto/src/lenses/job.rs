@@ -4,6 +4,7 @@
 
 use arto_config::{Lens, LensDisplay};
 use arto_markdown::{BlockKind, SourcePosition, SourceRange};
+use arto_types::Location;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
@@ -53,7 +54,7 @@ pub(crate) struct BlockRequest {
     range: SourceRange,
     before: Vec<String>,
     after: Vec<String>,
-    document: PathBuf,
+    document: Location,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -64,7 +65,7 @@ pub(crate) struct WholeRequest {
     /// Where `markdown` is in the file; `None` for the whole document.
     range: Option<SourceRange>,
     markdown: String,
-    document: PathBuf,
+    document: Location,
 }
 
 impl Request {
@@ -102,11 +103,7 @@ impl Request {
                 // The file's name alone: where it lives on this machine —
                 // the reader's name, a client's, a project's — is nothing
                 // the agent needs, and an agent may be a service elsewhere.
-                let name = block
-                    .document
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_default();
+                let name = block.document.name().unwrap_or_default();
                 let _ = writeln!(
                     message,
                     "The text is one {} of the Markdown document {name}. The blocks around it are given for context only.",
@@ -164,7 +161,7 @@ pub(crate) fn message_shape(
         start: SourcePosition { line: 1, column: 1 },
         end: SourcePosition { line: 1, column: 1 },
     };
-    let document = PathBuf::from("document.md");
+    let document = Location::from(PathBuf::from("document.md"));
     let request = if display.is_per_block() {
         Request::Block(BlockRequest {
             version: INPUT_VERSION,
@@ -206,7 +203,7 @@ pub(crate) struct Job {
 /// context.
 pub(crate) fn per_block(
     lens: &Lens,
-    document: &Path,
+    document: &Location,
     blocks: &[Block],
     content: impl Fn(&Block) -> Option<String>,
 ) -> Vec<Job> {
@@ -238,7 +235,7 @@ pub(crate) fn per_block(
                 range: block.range,
                 before: texts(index.saturating_sub(lens.context)..index),
                 after: texts(index + 1..after_end),
-                document: document.to_path_buf(),
+                document: document.clone(),
             };
             let mut key = KeyBuilder::new(lens, document);
             key.field(&serde_json::to_string(&request.kind).expect("a kind serializes"));
@@ -259,7 +256,7 @@ pub(crate) fn per_block(
 /// of the block at `range`, whose answer belongs to the block `id`.
 pub(crate) fn whole(
     lens: &Lens,
-    document: &Path,
+    document: &Location,
     markdown: &str,
     range: Option<SourceRange>,
     id: &str,
@@ -274,7 +271,7 @@ pub(crate) fn whole(
             lens: lens.id.clone(),
             range,
             markdown: markdown.to_string(),
-            document: document.to_path_buf(),
+            document: document.clone(),
         }),
         cache_key: key.finish(),
     }
@@ -287,7 +284,7 @@ pub(crate) fn whole(
 struct KeyBuilder(Sha256);
 
 impl KeyBuilder {
-    fn new(lens: &Lens, document: &Path) -> Self {
+    fn new(lens: &Lens, document: &Location) -> Self {
         let mut key = Self(Sha256::new());
         key.field(&lens.id);
         key.field(&serde_json::to_string(&lens.agent).expect("an agent serializes"));
@@ -309,7 +306,9 @@ impl KeyBuilder {
                 .map(|length| length.to_string())
                 .unwrap_or_default(),
         );
-        key.field(&document.to_string_lossy());
+        match document {
+            Location::Local(path) => key.field(&path.to_string_lossy()),
+        }
         key
     }
 
@@ -340,6 +339,10 @@ impl KeyBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn local(path: &str) -> Location {
+        Location::from(Path::new(path))
+    }
 
     fn lens(context: usize) -> Lens {
         Lens {
@@ -393,7 +396,7 @@ mod tests {
             block("d", 7, false),
         ];
 
-        let jobs = per_block(&lens(2), Path::new("/doc.md"), &blocks, content);
+        let jobs = per_block(&lens(2), &local("/doc.md"), &blocks, content);
 
         assert_eq!(jobs.len(), 1);
         let input = json(&jobs[0]);
@@ -416,7 +419,7 @@ mod tests {
             block("c", 5, true),
         ];
 
-        let jobs = per_block(&lens(1), Path::new("/doc.md"), &blocks, content);
+        let jobs = per_block(&lens(1), &local("/doc.md"), &blocks, content);
 
         assert_eq!(
             jobs.iter().map(|job| job.id.as_str()).collect::<Vec<_>>(),
@@ -429,7 +432,7 @@ mod tests {
     fn a_huge_context_is_all_there_is() {
         let blocks = [block("a", 1, false), block("b", 3, true)];
 
-        let jobs = per_block(&lens(usize::MAX), Path::new("/doc.md"), &blocks, content);
+        let jobs = per_block(&lens(usize::MAX), &local("/doc.md"), &blocks, content);
 
         assert_eq!(json(&jobs[0])["before"], serde_json::json!(["A"]));
     }
@@ -439,7 +442,7 @@ mod tests {
         let here = [block("a", 1, false), block("b", 3, true)];
         let moved = [block("a", 11, false), block("b", 13, true)];
         let key = |blocks: &[Block], lens: &Lens, document: &str| {
-            per_block(lens, Path::new(document), blocks, content)[0].cache_key
+            per_block(lens, &local(document), blocks, content)[0].cache_key
         };
         let base = key(&here, &lens(1), "/doc.md");
 
@@ -474,10 +477,10 @@ mod tests {
 
     #[test]
     fn a_whole_run_hands_over_the_text_and_where_it_is() {
-        let document = whole(&lens(0), Path::new("/doc.md"), "# Doc\n", None, "");
+        let document = whole(&lens(0), &local("/doc.md"), "# Doc\n", None, "");
         let block = whole(
             &lens(0),
-            Path::new("/doc.md"),
+            &local("/doc.md"),
             "| a |",
             Some("3:1-5:5".parse().unwrap()),
             "b1",
@@ -492,24 +495,18 @@ mod tests {
 
     #[test]
     fn without_a_prompt_the_text_is_all_there_is() {
-        let document = whole(
-            &lens(0),
-            Path::new("/doc.md"),
-            "# Doc\n\nText.\n\n",
-            None,
-            "",
-        );
+        let document = whole(&lens(0), &local("/doc.md"), "# Doc\n\nText.\n\n", None, "");
         assert_eq!(document.request.to_message(None), "# Doc\n\nText.\n");
         assert_eq!(document.request.to_message(Some("  ")), "# Doc\n\nText.\n");
 
         let blocks = [block("a", 1, false), block("b", 3, true)];
-        let jobs = per_block(&lens(1), Path::new("/doc.md"), &blocks, content);
+        let jobs = per_block(&lens(1), &local("/doc.md"), &blocks, content);
         assert_eq!(jobs[0].request.to_message(None), "B\n");
     }
 
     #[test]
     fn an_agent_is_handed_a_document_bare_and_a_block_with_its_context_set_apart() {
-        let document = whole(&lens(0), Path::new("/doc.md"), "# Doc\n", None, "");
+        let document = whole(&lens(0), &local("/doc.md"), "# Doc\n", None, "");
         assert_eq!(
             document.request.to_message(Some("  Translate it.\n")),
             "Translate it.\n\n# Doc\n"
@@ -518,7 +515,7 @@ mod tests {
         let blocks = [block("a", 1, false), block("b", 3, true)];
         let jobs = per_block(
             &lens(1),
-            Path::new("/Users/someone/Private/doc.md"),
+            &local("/Users/someone/Private/doc.md"),
             &blocks,
             content,
         );

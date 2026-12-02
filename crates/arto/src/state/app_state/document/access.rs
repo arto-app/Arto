@@ -9,8 +9,8 @@
 
 use super::Document;
 use crate::state::AppState;
+use arto_types::Location;
 use dioxus::prelude::*;
-use std::path::PathBuf;
 
 impl AppState {
     /// The document on screen, as a clone.
@@ -18,9 +18,9 @@ impl AppState {
         self.document.read().clone()
     }
 
-    /// The file on screen, if what is shown came from one.
-    pub fn current_file(&self) -> Option<PathBuf> {
-        self.document.read().file().map(|file| file.to_path_buf())
+    /// Where the document on screen is, if anything is shown.
+    pub fn current_location(&self) -> Option<Location> {
+        self.document.read().location().cloned()
     }
 
     /// Change the document in place.

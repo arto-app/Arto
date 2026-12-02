@@ -107,7 +107,7 @@ fn HighlightCard(card: OpenCard) -> Element {
                 .read()
                 .iter()
                 .any(|highlight| highlight.id == id);
-            let shown = state.current_file().as_deref() == Some(document.as_path());
+            let shown = state.current_location().as_ref() == Some(&document);
             if present {
                 seen.set(true);
             }
