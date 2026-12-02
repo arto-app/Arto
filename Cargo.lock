@@ -277,6 +277,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "arto-driver"
+version = "0.0.0"
+dependencies = [
+ "arto-lsp",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "arto-keybindings"
 version = "0.0.0"
 dependencies = [
