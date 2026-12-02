@@ -15,15 +15,16 @@
 
 use crate::tasks::{self, Tick};
 use crate::utils::data_store::{evict, record_file_name, touch, write_atomically};
-use arto_types::Location;
+use arto_types::{Location, RemoteLocation};
 use chrono::{DateTime, Local};
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 mod changes;
@@ -90,11 +91,14 @@ pub struct Baseline {
     pub source: String,
 }
 
-/// The versions, in one directory.
+/// The versions, in one directory — and, for documents a driver brought,
+/// in memory alone: what a driver returns is never kept as a file another
+/// program could open, so those versions last as long as the app runs.
 pub(crate) struct Store {
     root: PathBuf,
     max_bytes: u64,
     max_document_bytes: usize,
+    mounted: parking_lot::Mutex<HashMap<RemoteLocation, Baseline>>,
 }
 
 impl Store {
@@ -103,13 +107,17 @@ impl Store {
             root,
             max_bytes,
             max_document_bytes,
+            mounted: parking_lot::Mutex::new(HashMap::new()),
         }
     }
 
     /// The version of `document` last read, or `None` when there is none or
     /// it cannot be read.
     pub(crate) fn load(&self, document: &Location) -> Option<Baseline> {
-        let path = self.file(document);
+        let path = match document {
+            Location::Local(path) => self.file(path),
+            Location::Remote(remote) => return self.mounted.lock().get(remote).cloned(),
+        };
         let file = fs::File::open(&path).ok()?;
         let mut json = Vec::new();
         GzDecoder::new(file).read_to_end(&mut json).ok()?;
@@ -170,9 +178,17 @@ impl Store {
     }
 
     fn keep(&self, baseline: &Baseline) -> io::Result<()> {
+        let path = match &baseline.location {
+            Location::Local(path) => self.file(path),
+            Location::Remote(remote) => {
+                let mut mounted = self.mounted.lock();
+                mounted.insert(remote.clone(), baseline.clone());
+                evict_in_memory(&mut mounted, self.max_bytes);
+                return Ok(());
+            }
+        };
         let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
         gzip.write_all(&serde_json::to_vec(baseline)?)?;
-        let path = self.file(&baseline.location);
         write_atomically(&path, &gzip.finish()?)?;
         evict(&self.root, self.max_bytes, &path, &[]);
         Ok(())
@@ -208,18 +224,41 @@ impl Store {
     }
 
     fn forget(&self, document: &Location) {
-        if let Err(error) = fs::remove_file(self.file(document)) {
+        let path = match document {
+            Location::Local(path) => self.file(path),
+            Location::Remote(remote) => {
+                self.mounted.lock().remove(remote);
+                return;
+            }
+        };
+        if let Err(error) = fs::remove_file(path) {
             if error.kind() != io::ErrorKind::NotFound {
                 tracing::warn!(%error, %document, "the version last read was not deleted");
             }
         }
     }
 
-    fn file(&self, document: &Location) -> PathBuf {
-        let key = match document {
-            Location::Local(path) => path.to_string_lossy(),
+    fn file(&self, path: &Path) -> PathBuf {
+        self.root
+            .join(record_file_name(&[&path.to_string_lossy()], "json.gz"))
+    }
+}
+
+/// Let the versions read longest ago go until the rest are within
+/// `max_bytes`.
+fn evict_in_memory(mounted: &mut HashMap<RemoteLocation, Baseline>, max_bytes: u64) {
+    let mut total: u64 = mounted.values().map(|kept| kept.source.len() as u64).sum();
+    while total > max_bytes {
+        let Some(oldest) = mounted
+            .iter()
+            .min_by_key(|(_, kept)| kept.read_at)
+            .map(|(at, _)| at.clone())
+        else {
+            return;
         };
-        self.root.join(record_file_name(&[&key], "json.gz"))
+        if let Some(gone) = mounted.remove(&oldest) {
+            total -= gone.source.len() as u64;
+        }
     }
 }
 
@@ -294,6 +333,25 @@ mod tests {
         assert_eq!(baseline.source, "# 読む\n");
         assert_eq!(baseline.location, local(DOC));
         assert!(store(&dir).load(&local("/notes/b.md")).is_none());
+    }
+
+    #[test]
+    fn a_mounted_document_s_version_is_kept_in_memory_and_never_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(&dir);
+        let mounted = Location::Remote(arto_types::RemoteLocation::new("wiki", "faq"));
+
+        assert!(store.advance(&mounted, "# FAQ\n").unwrap());
+
+        assert_eq!(store.load(&mounted).unwrap().source, "# FAQ\n");
+        assert_eq!(
+            store
+                .compare(&mounted, "# FAQ\nmore\n", false)
+                .changes
+                .len(),
+            1
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]
@@ -387,7 +445,7 @@ mod tests {
     fn a_version_that_cannot_be_read_is_none() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir);
-        fs::write(store.file(&local(DOC)), b"not gzip").unwrap();
+        fs::write(store.file(Path::new(DOC)), b"not gzip").unwrap();
 
         assert!(store.load(&local(DOC)).is_none());
     }
@@ -409,7 +467,7 @@ mod tests {
 
         let baseline = store.load(&local(DOC)).unwrap();
 
-        assert_eq!(store.file(&local(DOC)), file);
+        assert_eq!(store.file(Path::new(DOC)), file);
         assert_eq!(baseline.location, local(DOC));
         assert_eq!(baseline.source, "text");
     }
@@ -426,7 +484,7 @@ mod tests {
         });
         let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
         gzip.write_all(json.to_string().as_bytes()).unwrap();
-        fs::write(store.file(&local(DOC)), gzip.finish().unwrap()).unwrap();
+        fs::write(store.file(Path::new(DOC)), gzip.finish().unwrap()).unwrap();
 
         assert!(store.load(&local(DOC)).is_none());
     }

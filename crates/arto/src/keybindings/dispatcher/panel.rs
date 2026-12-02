@@ -13,14 +13,29 @@ use rust_i18n::t;
 /// a cursor on a row nobody can see is a cursor nobody can follow.
 pub(super) fn panel_items(state: &AppState) -> Vec<crate::state::PanelRow> {
     match state.sidebar.peek().face {
-        crate::state::Face::Places => match extract_sidebar_data(state) {
-            Some(tree) => sidebar_cursor::visible_items_in_roots(
-                &tree.roots,
-                &tree.expanded,
-                tree.show_all_files,
-            ),
-            None => Vec::new(),
-        },
+        crate::state::Face::Places => {
+            let mut items = match extract_sidebar_data(state) {
+                Some(tree) => sidebar_cursor::visible_items_in_roots(
+                    &tree.roots,
+                    &tree.expanded,
+                    tree.show_all_files,
+                ),
+                None => Vec::new(),
+            };
+            // The mounts come after the folders, as the tree draws them.
+            let mounts: Vec<&'static str> = crate::mounts::configured()
+                .iter()
+                .map(|mount| crate::mounts::intern(&mount.id))
+                .collect();
+            let expanded = state.sidebar.peek().expanded_dirs.clone();
+            items.extend(sidebar_cursor::visible_mount_items(
+                &mounts,
+                &expanded,
+                &crate::mounts::root_entry,
+                &crate::mounts::cached_children,
+            ));
+            items
+        }
         crate::state::Face::Recent => {
             let folded = state.sidebar.peek().recent_collapsed.clone();
             crate::visits::VISITS
@@ -126,6 +141,9 @@ pub(super) fn step_face(state: &mut AppState, forward: bool) {
 /// Which root of its own group the cursor's row descends from.
 fn root_of(state: &AppState, row: &crate::state::PanelRow) -> Location {
     let (group, location) = row;
+    if let Location::Remote(remote) = location {
+        return crate::mounts::mount_row(&remote.mount);
+    }
     let roots = extract_sidebar_data(state)
         .map(|tree| tree.roots)
         .unwrap_or_default();
@@ -135,6 +153,7 @@ fn root_of(state: &AppState, row: &crate::state::PanelRow) -> Location {
             row_group == group
                 && match location {
                     Location::Local(path) => path.starts_with(root),
+                    Location::Remote(_) => false,
                 }
         })
         .map(|(_, root)| Location::Local(root))
@@ -214,6 +233,9 @@ pub(super) fn dispatch_cursor_enter(state: &mut AppState) {
                         open_row_document(state, &location);
                     }
                 }
+                // A mounted folder is not somewhere to stand: it opens in
+                // the tree, as it does for `cursor.open`.
+                Location::Remote(_) => open_panel_row(state),
             }
         }
         FocusedPanel::Content => {}
@@ -237,12 +259,25 @@ pub(super) fn open_panel_row(state: &mut AppState) {
     };
     let (group, location) = row.clone();
 
-    let Location::Local(path) = &location;
-    if !path.is_dir() {
-        if path.exists() {
-            open_row_document(state, &location);
+    match &location {
+        Location::Local(path) if !path.is_dir() => {
+            if path.exists() {
+                open_row_document(state, &location);
+            }
+            return;
         }
-        return;
+        Location::Local(_) => {}
+        Location::Remote(remote) => {
+            let (kind, document) = mounted_row(remote);
+            // A page with pages under it is read, and opened in the tree
+            // as well, so the cursor can go on into it.
+            if kind.is_some_and(|kind| kind.is_document()) {
+                open_row_document(state, &document);
+            }
+            if !kind.is_none_or(|kind| kind.is_container()) {
+                return;
+            }
+        }
     }
 
     let root = root_of(state, &row);
@@ -271,6 +306,7 @@ pub(super) fn dispatch_cursor_collapse(state: &mut AppState) {
     let root = root_of(state, &row);
     let is_dir = match &location {
         Location::Local(path) => path.is_dir(),
+        Location::Remote(remote) => mounted_kind(remote).is_none_or(|kind| kind.is_container()),
     };
     if is_dir && state.sidebar.peek().is_expanded(group, &root, &location) {
         state.toggle_directory_expansion(group, &root, &location);
@@ -332,9 +368,33 @@ pub(super) fn set_parent_of_current_file_as_root(state: &mut AppState) {
     let Some(location) = get_current_location(state) else {
         return;
     };
-    let Location::Local(file) = location;
+    let file = match location {
+        Location::Local(file) => file,
+        // A mounted document is in no folder on this disk.
+        Location::Remote(_) => return,
+    };
     let Some(parent) = file.parent() else {
         return;
     };
     state.add_root(parent);
+}
+
+/// What a mounted row is, as far as its listing said.
+fn mounted_kind(remote: &arto_types::RemoteLocation) -> Option<arto_driver::EntryKind> {
+    mounted_row(remote).0
+}
+
+/// What a mounted row is, and the document it reads when it is one. The
+/// mount's own row is the top of the source, whose key is its driver's.
+fn mounted_row(remote: &arto_types::RemoteLocation) -> (Option<arto_driver::EntryKind>, Location) {
+    let location = Location::Remote(remote.clone());
+    if crate::mounts::mount_row(&remote.mount) != location {
+        return (crate::mounts::MOUNTS.kind(remote), location);
+    }
+    let root = crate::mounts::root_entry(&remote.mount);
+    let kind = crate::mounts::root_row_kind(root.as_ref());
+    let document = root.map_or(location, |root| {
+        Location::Remote(arto_types::RemoteLocation::new(&remote.mount, root.key))
+    });
+    (Some(kind), document)
 }

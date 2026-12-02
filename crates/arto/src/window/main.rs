@@ -347,6 +347,7 @@ pub(crate) fn resolve_directory(
     params_directory.or_else(|| {
         document.location().and_then(|location| match location {
             Location::Local(path) => path.parent().map(|parent| parent.to_path_buf()),
+            Location::Remote(_) => None,
         })
     })
 }

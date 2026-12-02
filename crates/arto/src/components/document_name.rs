@@ -23,6 +23,22 @@ use dioxus::prelude::*;
 /// plain text it always was.
 #[component]
 pub fn DocumentName(location: Location, #[props(default)] query: String) -> Element {
+    // A mounted document is named by the title its driver gives it, which
+    // may be learned after the row is drawn.
+    let mut titles = use_signal(|| 0u64);
+    let mounted = crate::utils::paths::local_path(&location).is_none();
+    use_future(move || async move {
+        if !mounted {
+            return;
+        }
+        let mut learned = crate::mounts::MOUNTS.subscribe_titles();
+        while let Ok(()) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =
+            learned.recv().await
+        {
+            *titles.write() += 1;
+        }
+    });
+    let _ = titles();
     let (folder, name) = crate::utils::paths::split_name(&location);
 
     let query = crate::fuzzy::Query::new(&query);

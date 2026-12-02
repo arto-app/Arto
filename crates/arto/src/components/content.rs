@@ -91,13 +91,15 @@ pub fn Content() -> Element {
                         rsx! { FileViewer { location } }
                     },
                     DocumentContent::FileError(location, error) => {
-                        let Location::Local(file) = location;
-                        let filename = file
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .map(str::to_string)
-                            .unwrap_or_else(|| t!("content.unknown_file").to_string());
-                        let path = file.to_string_lossy().into_owned();
+                        let filename = match &location {
+                            Location::Local(file) => file
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .map(str::to_string)
+                                .unwrap_or_else(|| t!("content.unknown_file").to_string()),
+                            Location::Remote(_) => crate::utils::paths::document_name(&location),
+                        };
+                        let path = location.to_string();
                         rsx! { FileErrorView { filename, path, reason: error } }
                     },
                     // A window with nothing open shows what there is to

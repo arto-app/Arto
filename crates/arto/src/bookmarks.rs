@@ -53,6 +53,7 @@ impl Bookmark {
     pub fn is_dir(&self) -> bool {
         match &self.location {
             Location::Local(path) => path.is_dir(),
+            Location::Remote(_) => false,
         }
     }
 
@@ -60,6 +61,8 @@ impl Bookmark {
     pub fn exists(&self) -> bool {
         match &self.location {
             Location::Local(path) => path.exists(),
+            // Asking would mean starting its driver for every row drawn.
+            Location::Remote(_) => true,
         }
     }
 }
@@ -84,9 +87,9 @@ impl Bookmarks {
     pub fn places(&self) -> Vec<PathBuf> {
         self.items
             .iter()
-            .filter(|bookmark| bookmark.is_dir())
-            .map(|bookmark| match &bookmark.location {
-                Location::Local(path) => path.clone(),
+            .filter_map(|bookmark| match &bookmark.location {
+                Location::Local(path) => path.is_dir().then(|| path.clone()),
+                Location::Remote(_) => None,
             })
             .collect()
     }

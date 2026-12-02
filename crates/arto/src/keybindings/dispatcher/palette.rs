@@ -37,10 +37,11 @@ pub fn activate_palette_row(mut state: AppState, index: usize) {
         Some(crate::components::palette::Row::Document(visit)) => state.open_file(visit.location),
         Some(crate::components::palette::Row::Starred(location)) => state.open_file(location),
         Some(crate::components::palette::Row::File(location)) => state.open_file(location),
-        Some(crate::components::palette::Row::Place(location)) => {
-            let Location::Local(path) = location;
-            state.add_root(&path)
-        }
+        Some(crate::components::palette::Row::Place(location)) => match location {
+            Location::Local(path) => state.add_root(&path),
+            // A place is a folder on this disk.
+            Location::Remote(_) => {}
+        },
         Some(crate::components::palette::Row::Command(action)) => dispatch_action(&action, state),
         None => {}
     }

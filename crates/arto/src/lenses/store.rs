@@ -18,13 +18,13 @@
 //! opens them again with the document.
 
 use crate::utils::data_store::{evict, record_file_name, touch, write_atomically};
-use arto_types::Location;
+use arto_types::{Location, RemoteLocation};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// How much the records may take on disk, together.
@@ -134,6 +134,12 @@ pub(crate) struct Store {
     max_bytes: u64,
     /// Serializes the read-modify-write of the open list across windows.
     open_lock: Mutex<()>,
+    /// What lenses answered about documents a driver brought, by document
+    /// and lens, the one saved last at the back. An answer is the document
+    /// in other words — a translation is all of it — and what a driver
+    /// returns is never kept as a file another program could open, so these
+    /// last as long as the app runs.
+    mounted: Mutex<Vec<(RemoteLocation, String, Record)>>,
 }
 
 impl Store {
@@ -142,13 +148,25 @@ impl Store {
             root,
             max_bytes,
             open_lock: Mutex::new(()),
+            mounted: Mutex::new(Vec::new()),
         }
     }
 
     /// What `lens_id` answered about `document`, empty when it answered
     /// nothing yet or the record cannot be read.
     pub(crate) fn load(&self, document: &Location, lens_id: &str) -> Record {
-        let path = self.record_path(document, lens_id);
+        let path = match document {
+            Location::Local(path) => self.record_path(path, lens_id),
+            Location::Remote(remote) => {
+                return self
+                    .mounted
+                    .lock()
+                    .iter()
+                    .find(|(at, lens, _)| at == remote && lens == lens_id)
+                    .map(|(_, _, record)| record.clone())
+                    .unwrap_or_default();
+            }
+        };
         let record = fs::read(&path)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Record>(&bytes).ok())
@@ -172,7 +190,27 @@ impl Store {
             version: VERSION,
             entries: record.entries.clone(),
         };
-        let path = self.record_path(document, lens_id);
+        let path = match document {
+            Location::Local(path) => self.record_path(path, lens_id),
+            Location::Remote(remote) => {
+                let mut mounted = self.mounted.lock();
+                mounted.retain(|(at, lens, _)| !(at == remote && lens == lens_id));
+                mounted.push((remote.clone(), lens_id.to_string(), record));
+                let size = |record: &Record| -> u64 {
+                    record
+                        .entries
+                        .iter()
+                        .map(|entry| entry.answer.len() as u64)
+                        .sum()
+                };
+                let mut total: u64 = mounted.iter().map(|(_, _, record)| size(record)).sum();
+                while total > self.max_bytes && mounted.len() > 1 {
+                    let (_, _, gone) = mounted.remove(0);
+                    total -= size(&gone);
+                }
+                return Ok(());
+            }
+        };
         write_atomically(&path, &serde_json::to_vec(&record)?)?;
         evict(&self.root, self.max_bytes, &path, &[OPEN_FILE]);
         Ok(())
@@ -214,11 +252,18 @@ impl Store {
     /// Delete what `lens_id` answered about `document`, and forget that the
     /// document had it open.
     pub(crate) fn delete(&self, document: &Location, lens_id: &str) {
-        let path = self.record_path(document, lens_id);
-        if let Err(error) = fs::remove_file(&path) {
-            if error.kind() != io::ErrorKind::NotFound {
-                tracing::warn!(%error, "a lens's answers were not deleted");
+        match document {
+            Location::Local(path) => {
+                if let Err(error) = fs::remove_file(self.record_path(path, lens_id)) {
+                    if error.kind() != io::ErrorKind::NotFound {
+                        tracing::warn!(%error, "a lens's answers were not deleted");
+                    }
+                }
             }
+            Location::Remote(remote) => self
+                .mounted
+                .lock()
+                .retain(|(at, lens, _)| !(at == remote && lens == lens_id)),
         }
         self.forget(document, lens_id);
     }
@@ -253,9 +298,9 @@ impl Store {
             .unwrap_or_default()
     }
 
-    fn record_path(&self, document: &Location, lens_id: &str) -> PathBuf {
+    fn record_path(&self, path: &Path, lens_id: &str) -> PathBuf {
         self.root.join(record_file_name(
-            &[&document_name(document), lens_id],
+            &[&path.to_string_lossy(), lens_id],
             "json",
         ))
     }
@@ -265,6 +310,7 @@ impl Store {
 fn document_name(document: &Location) -> String {
     match document {
         Location::Local(path) => path.to_string_lossy().into_owned(),
+        Location::Remote(_) => document.to_string(),
     }
 }
 
@@ -309,6 +355,24 @@ mod tests {
         assert!(store(&dir, MAX_BYTES)
             .load(&local("/notes/b.md"), "translate")
             .is_empty());
+    }
+
+    #[test]
+    fn answers_about_a_mounted_document_are_kept_in_memory_and_never_on_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(&dir, MAX_BYTES);
+        let mounted = Location::Remote(arto_types::RemoteLocation::new("wiki", "faq"));
+        let mut record = Record::default();
+        record.put("document", &key(1), "訳");
+
+        store.save(&mounted, "translate", &record).unwrap();
+
+        assert_eq!(store.load(&mounted, "translate"), record);
+        assert!(store.load(&mounted, "summarize").is_empty());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        store.delete(&mounted, "translate");
+        assert!(store.load(&mounted, "translate").is_empty());
     }
 
     #[test]
@@ -368,7 +432,7 @@ mod tests {
     fn a_record_that_cannot_be_read_is_empty() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir, MAX_BYTES);
-        let path = store.record_path(&local(DOC), "translate");
+        let path = store.record_path(Path::new(DOC), "translate");
         fs::write(&path, b"{ not json").unwrap();
 
         assert!(store.load(&local(DOC), "translate").is_empty());

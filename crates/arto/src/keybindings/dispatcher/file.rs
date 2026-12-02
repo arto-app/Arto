@@ -19,9 +19,10 @@ pub(super) fn add_picked_directory(state: &mut AppState) {
 }
 
 pub(super) fn reveal_current_in_finder(state: &AppState) {
-    if let Some(location) = get_current_location(state) {
-        let Location::Local(file) = location;
-        crate::utils::file_operations::reveal_in_finder(&file);
+    match get_current_location(state) {
+        Some(Location::Local(file)) => crate::utils::file_operations::reveal_in_finder(&file),
+        // Only a file has a place in the Finder.
+        Some(Location::Remote(_)) | None => {}
     }
 }
 

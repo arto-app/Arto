@@ -200,6 +200,7 @@ mod macos {
                 Location::Local(path) => path
                     .file_stem()
                     .map(|stem| stem.to_string_lossy().into_owned()),
+                Location::Remote(_) => Some(crate::utils::paths::document_name(location)),
             });
             if let Some(stem) = stem {
                 let title = NSString::from_str(&stem);

@@ -24,6 +24,7 @@ use crate::utils::page_runtime::once_arto_has;
 pub(crate) fn doc_name(document: &Location) -> String {
     match document {
         Location::Local(path) => path.to_string_lossy().into_owned(),
+        Location::Remote(_) => document.to_string(),
     }
 }
 

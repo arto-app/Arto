@@ -74,6 +74,15 @@ pub fn LinksFace() -> Element {
         (None, _) if state.current_location().is_none() => {
             Some(t!("sidebar.links.open_document").to_string())
         }
+        // Links are looked for in a folder, read a file at a time; a mounted
+        // source is neither.
+        (None, _)
+            if state
+                .current_location()
+                .is_some_and(|location| crate::utils::paths::local_path(&location).is_none()) =>
+        {
+            Some(t!("sidebar.links.mounted").to_string())
+        }
         (None, _) => Some(t!("sidebar.links.open_folder").to_string()),
         (Some(_), None) => Some(t!("sidebar.links.scanning").to_string()),
         (Some(_), Some(found)) if found.sources.is_empty() => {

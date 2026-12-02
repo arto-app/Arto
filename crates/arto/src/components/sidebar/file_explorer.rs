@@ -141,6 +141,10 @@ pub fn FileExplorer() -> Element {
                 Icon { name: IconName::FolderPlus, size: 12 }
                 span { {t!("sidebar.explorer.add_folder").to_string()} }
             }
+
+            // The mounted sources come after the folders: they are places
+            // too, but reached through a driver rather than the disk.
+            super::mount_tree::MountGroups {}
         }
     }
 }
@@ -149,7 +153,7 @@ pub fn FileExplorer() -> Element {
 ///
 /// Both halves matter: a cursor left behind in a face nobody is looking at
 /// would mark a row the keyboard cannot move.
-fn panel_cursor_on(state: &AppState, group: Group, row: &Location) -> bool {
+pub(super) fn panel_cursor_on(state: &AppState, group: Group, row: &Location) -> bool {
     *state.focused_panel.read() == FocusedPanel::Panel
         && state
             .panel_cursor

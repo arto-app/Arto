@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 use super::sidebar::{Group, PanelRow, TreeRow};
 use crate::utils::file::is_markdown_file;
-use arto_types::Location;
+use arto_driver::Entry;
+use arto_types::{Location, RemoteLocation};
 
 /// Maximum recursion depth for directory traversal.
 /// Prevents unbounded recursion from symlink cycles or extremely deep trees.
@@ -108,6 +109,84 @@ fn collect_visible(
     }
 }
 
+/// Build the flat list of a mount's visible rows, for every mount the tree
+/// shows: the mount's own row, and under it, when it is open, the entries
+/// listed so far, in the order the source gave them.
+///
+/// `root` is the top of a mount's source, once its driver has said — a
+/// top that is a document alone has nothing under it; `children` the listing under a key, once it has been asked
+/// for. A row whose listing has not come yet simply has nothing under it.
+pub fn visible_mount_items(
+    mounts: &[&'static str],
+    expanded: &HashSet<TreeRow>,
+    root: &dyn Fn(&str) -> Option<Entry>,
+    children: &dyn Fn(&RemoteLocation) -> Option<Vec<Entry>>,
+) -> Vec<PanelRow> {
+    let mut items = Vec::new();
+    for &mount in mounts {
+        let group = Group::Mount(mount);
+        let row = crate::mounts::mount_row(mount);
+        items.push((group, row.clone()));
+        if !expanded.contains(&(group, row.clone(), row.clone())) {
+            continue;
+        }
+        let Some(top) = root(mount).filter(|top| top.kind.is_container()) else {
+            continue;
+        };
+        let key = top.key;
+        MountWalk {
+            group,
+            root: &row,
+            expanded,
+            children,
+            above: Vec::new(),
+        }
+        .collect(&RemoteLocation::new(mount, key), &mut items, 0);
+    }
+    items
+}
+
+/// One mount's tree, walked down its open rows.
+struct MountWalk<'a> {
+    group: Group,
+    root: &'a Location,
+    expanded: &'a HashSet<TreeRow>,
+    children: &'a dyn Fn(&RemoteLocation) -> Option<Vec<Entry>>,
+    /// The keys of the rows the walk is under, the top of the source first.
+    above: Vec<String>,
+}
+
+impl MountWalk<'_> {
+    fn collect(&mut self, at: &RemoteLocation, out: &mut Vec<PanelRow>, depth: usize) {
+        if depth >= MAX_DEPTH {
+            return;
+        }
+        self.above.push(at.key.clone());
+        for entry in (self.children)(at).unwrap_or_default() {
+            let child = RemoteLocation::new(&at.mount, &entry.key);
+            let row = Location::Remote(child.clone());
+            out.push((self.group, row.clone()));
+            let key = (self.group, self.root.clone(), row);
+            if entry.kind.is_container()
+                && self.expanded.contains(&key)
+                && opens_under(&self.above, &entry.key)
+            {
+                self.collect(&child, out, depth + 1);
+            }
+        }
+        self.above.pop();
+    }
+}
+
+/// Whether a mounted row keyed `key` opens onto its entries when it is
+/// drawn under the rows keyed `above`: not when it is one of them. A source
+/// whose keys list each other would otherwise be drawn round and round for
+/// good; a page listed in two places is under neither of them, and opens in
+/// both. The panel draws by the same rule.
+pub fn opens_under(above: &[String], key: &str) -> bool {
+    !above.iter().any(|upper| upper == key)
+}
+
 /// Move cursor down (next item). Returns the new cursor position.
 ///
 /// - `None` current → first item
@@ -153,9 +232,21 @@ pub fn move_up<T: Clone + PartialEq>(current: &Option<T>, items: &[T]) -> Option
 /// Used for the "collapse" action: when cursor is on a file or collapsed directory,
 /// move cursor to its parent directory in the tree.
 pub fn find_parent_dir(current: &PanelRow, items: &[PanelRow]) -> Option<PanelRow> {
+    find_parent_dir_with(current, items, &crate::mounts::parent_row)
+}
+
+/// [`find_parent_dir`], asking `parent_of` for the row above a mounted
+/// one: a key says nothing of where it is, so only the listings it was seen
+/// in can.
+fn find_parent_dir_with(
+    current: &PanelRow,
+    items: &[PanelRow],
+    parent_of: &dyn Fn(&RemoteLocation) -> Option<Location>,
+) -> Option<PanelRow> {
     let (group, location) = current;
     let parent = match location {
         Location::Local(path) => Location::Local(path.parent()?.to_path_buf()),
+        Location::Remote(remote) => parent_of(remote)?,
     };
     items
         .iter()
@@ -178,7 +269,10 @@ mod tests {
     ) -> Vec<PathBuf> {
         rows(root, expanded, show_all_files)
             .into_iter()
-            .map(|(_, Location::Local(path))| path)
+            .map(|(_, location)| match location {
+                Location::Local(path) => path,
+                Location::Remote(remote) => panic!("a file tree holds {remote}"),
+            })
             .collect()
     }
 
@@ -434,6 +528,198 @@ mod tests {
     /// A row, in the group the tree's own rows are in.
     fn row(path: &str) -> PanelRow {
         (Group::Current, Location::from(Path::new(path)))
+    }
+
+    fn wiki_children(at: &RemoteLocation) -> Option<Vec<Entry>> {
+        let entry = |key: &str, kind| Entry {
+            key: key.into(),
+            title: key.to_uppercase(),
+            kind,
+            url: None,
+        };
+        match at.key.as_str() {
+            "top" => Some(vec![
+                entry("guide", arto_driver::EntryKind::Both),
+                entry("faq", arto_driver::EntryKind::Document),
+            ]),
+            "guide" => Some(vec![entry("setup", arto_driver::EntryKind::Document)]),
+            _ => None,
+        }
+    }
+
+    fn wiki(key: &str) -> Location {
+        Location::Remote(RemoteLocation::new("wiki", key))
+    }
+
+    fn wiki_rows(expanded: &HashSet<TreeRow>, root_key: Option<&str>) -> Vec<Location> {
+        wiki_rows_with_root(expanded, root_key, arto_driver::EntryKind::Container)
+    }
+
+    fn wiki_rows_with_root(
+        expanded: &HashSet<TreeRow>,
+        root_key: Option<&str>,
+        kind: arto_driver::EntryKind,
+    ) -> Vec<Location> {
+        let wiki_id = crate::mounts::intern("wiki");
+        let root = |_: &str| {
+            root_key.map(|key| Entry {
+                key: key.into(),
+                title: "Wiki".into(),
+                kind,
+                url: None,
+            })
+        };
+        visible_mount_items(&[wiki_id], expanded, &root, &wiki_children)
+            .into_iter()
+            .map(|(group, location)| {
+                assert_eq!(group, Group::Mount(wiki_id));
+                location
+            })
+            .collect()
+    }
+
+    fn open_wiki_rows(keys: &[&str]) -> HashSet<TreeRow> {
+        let group = Group::Mount(crate::mounts::intern("wiki"));
+        keys.iter()
+            .map(|key| (group, wiki(""), wiki(key)))
+            .collect()
+    }
+
+    #[test]
+    fn a_mount_whose_top_is_a_document_has_nothing_under_it_however_opened() {
+        let expanded = open_wiki_rows(&[""]);
+
+        assert_eq!(
+            wiki_rows_with_root(&expanded, Some("top"), arto_driver::EntryKind::Document),
+            [wiki("")]
+        );
+        assert_eq!(
+            wiki_rows_with_root(&expanded, Some("top"), arto_driver::EntryKind::Both).len(),
+            3
+        );
+    }
+
+    #[test]
+    fn a_mounted_row_listed_under_itself_is_not_opened_again() {
+        let entry = |key: &str| Entry {
+            key: key.into(),
+            title: key.into(),
+            kind: arto_driver::EntryKind::Container,
+            url: None,
+        };
+        // A lists B, B lists A: a source that went round on itself.
+        let cycle = |at: &RemoteLocation| match at.key.as_str() {
+            "top" => Some(vec![entry("a")]),
+            "a" => Some(vec![entry("b")]),
+            "b" => Some(vec![entry("a")]),
+            _ => None,
+        };
+        let wiki_id = crate::mounts::intern("wiki");
+        let root = |_: &str| Some(entry("top"));
+        let expanded = open_wiki_rows(&["", "a", "b"]);
+
+        let rows: Vec<Location> = visible_mount_items(&[wiki_id], &expanded, &root, &cycle)
+            .into_iter()
+            .map(|(_, location)| location)
+            .collect();
+
+        assert_eq!(rows, [wiki(""), wiki("a"), wiki("b"), wiki("a")]);
+    }
+
+    #[test]
+    fn a_key_is_opened_again_only_where_it_is_not_above_itself() {
+        let above = vec!["top".to_string(), "a".to_string()];
+
+        assert!(opens_under(&above, "b"));
+        assert!(!opens_under(&above, "a"));
+        assert!(!opens_under(&above, "top"));
+    }
+
+    #[test]
+    fn a_page_listed_in_two_places_opens_in_both() {
+        let entry = |key: &str| Entry {
+            key: key.into(),
+            title: key.into(),
+            kind: arto_driver::EntryKind::Container,
+            url: None,
+        };
+        let shared = |at: &RemoteLocation| match at.key.as_str() {
+            "top" => Some(vec![entry("a"), entry("b")]),
+            "a" | "b" => Some(vec![entry("shared")]),
+            "shared" => Some(vec![entry("leaf")]),
+            _ => None,
+        };
+        let wiki_id = crate::mounts::intern("wiki");
+        let root = |_: &str| Some(entry("top"));
+        let expanded = open_wiki_rows(&["", "a", "b", "shared"]);
+
+        let rows: Vec<Location> = visible_mount_items(&[wiki_id], &expanded, &root, &shared)
+            .into_iter()
+            .map(|(_, location)| location)
+            .collect();
+
+        assert_eq!(
+            rows,
+            [
+                wiki(""),
+                wiki("a"),
+                wiki("shared"),
+                wiki("leaf"),
+                wiki("b"),
+                wiki("shared"),
+                wiki("leaf")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_shut_mount_is_its_own_row_alone() {
+        assert_eq!(wiki_rows(&HashSet::new(), Some("top")), [wiki("")]);
+    }
+
+    #[test]
+    fn an_open_mount_shows_what_has_been_listed_and_opened() {
+        let expanded = open_wiki_rows(&["", "guide"]);
+
+        assert_eq!(
+            wiki_rows(&expanded, Some("top")),
+            [wiki(""), wiki("guide"), wiki("setup"), wiki("faq")]
+        );
+    }
+
+    #[test]
+    fn a_mount_whose_driver_has_not_answered_has_nothing_under_it() {
+        let expanded = open_wiki_rows(&[""]);
+
+        assert_eq!(wiki_rows(&expanded, None), [wiki("")]);
+    }
+
+    #[test]
+    fn a_mounted_row_s_parent_is_the_row_it_was_listed_under() {
+        let group = Group::Mount(crate::mounts::intern("wiki"));
+        let items = vec![
+            (group, wiki("")),
+            (group, wiki("guide")),
+            (group, wiki("setup")),
+        ];
+        let parent_of = |at: &RemoteLocation| match at.key.as_str() {
+            "setup" => Some(wiki("guide")),
+            "guide" => Some(wiki("")),
+            _ => None,
+        };
+
+        assert_eq!(
+            find_parent_dir_with(&(group, wiki("setup")), &items, &parent_of),
+            Some((group, wiki("guide")))
+        );
+        assert_eq!(
+            find_parent_dir_with(&(group, wiki("guide")), &items, &parent_of),
+            Some((group, wiki("")))
+        );
+        assert_eq!(
+            find_parent_dir_with(&(group, wiki("")), &items, &parent_of),
+            None
+        );
     }
 
     #[test]

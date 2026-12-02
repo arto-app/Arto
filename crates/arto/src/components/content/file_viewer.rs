@@ -14,12 +14,12 @@ use crate::config::CONFIG;
 use crate::document_link::{open_document_link, scroll_to_heading_js, LinkOpen};
 use crate::highlights::page::{show_js, take_up, use_page_highlights};
 use crate::lenses::RenderedSource;
-use crate::markdown::render_to_html_with_toc;
+use crate::markdown::{render_mounted_with_toc, render_to_html_with_toc};
 use crate::scroll_anchor::ScrollAnchor;
 use crate::state::{AppState, DocumentContent, Unreadable};
 use crate::utils::file::is_markdown_file;
 use crate::utils::page_runtime::once_arto_has;
-use crate::watcher::{use_watch, FILE_WATCHER};
+use crate::watcher::{use_watch, Changes, FILE_WATCHER};
 use task_ticks::use_task_ticks;
 use viewer_window_bridge::use_viewer_window_bridge;
 
@@ -155,8 +155,10 @@ fn use_file_loader(
     loaded: Signal<Option<Location>>,
     mut state: AppState,
 ) {
+    let turns = use_hook(LoadTurns::default);
     use_effect(move || {
         let location = location();
+        let turn = turns.begin();
         let mut html = html;
         let mut loaded = loaded;
         // Reading reload_trigger subscribes this effect to it, so a manual
@@ -174,62 +176,53 @@ fn use_file_loader(
         handle_scroll_anchor(&mut state);
 
         spawn(async move {
-            let Location::Local(file) = location.clone();
-            tracing::info!("Loading and rendering file: {:?}", &file);
+            tracing::info!(%location, "Loading and rendering a document");
 
-            // Try to read as string (UTF-8 text file)
-            match tokio::fs::read_to_string(file.as_path()).await {
-                Ok(content) => {
-                    // Check if file has markdown extension
-                    if is_markdown_file(&file) {
-                        // Render as markdown with TOC heading extraction
-                        match render_to_html_with_toc(&content, &file) {
-                            Ok(rendered) => {
-                                html.set(rendered.html);
-                                loaded.set(Some(location.clone()));
-                                state.headings.set(rendered.headings);
-                                state.reading_profile.set(Some(Arc::new(rendered.reading)));
-                                let source = RenderedSource::new(location.clone(), content);
-                                let generation = source.generation;
-                                let text = source.source.clone();
-                                state.rendered_source.set(Some(source));
-                                tracing::trace!("Rendered as Markdown: {:?}", &file);
-                                show_changes(state, location.clone(), text, generation).await;
-                            }
-                            Err(e) => {
-                                // Markdown parsing failed, render as plain text
-                                tracing::warn!(
-                                    "Markdown parsing failed for {:?}, rendering as plain text: {}",
-                                    &file,
-                                    e
-                                );
-                                let escaped_content = html_escape::encode_text(&content);
-                                let plain_html = format!(
-                                    r#"<pre class="plain-text-viewer">{}</pre>"#,
-                                    escaped_content
-                                );
-                                html.set(plain_html);
-                                loaded.set(Some(location.clone()));
-                                state.headings.set(Vec::new());
-                                state.rendered_source.set(None);
-                                state.reading_profile.set(None);
-                                forget_changes(state);
-                            }
+            let read = read_document(&location).await;
+            // A read that took long — a driver is a round trip away — may
+            // finish after the reader has moved on, or after a newer read of
+            // the same document; its answer is no longer the page's.
+            if !turn.is_latest() {
+                tracing::debug!(%location, "Dropping a read the reader has moved past");
+                return;
+            }
+            match read {
+                Ok((content, is_markdown)) => {
+                    let rendered = is_markdown.then(|| match &location {
+                        Location::Local(file) => render_to_html_with_toc(&content, file),
+                        Location::Remote(_) => render_mounted_with_toc(&content),
+                    });
+                    match rendered {
+                        Some(Ok(rendered)) => {
+                            html.set(rendered.html);
+                            loaded.set(Some(location.clone()));
+                            state.headings.set(rendered.headings);
+                            state.reading_profile.set(Some(Arc::new(rendered.reading)));
+                            let source = RenderedSource::new(location.clone(), content);
+                            let generation = source.generation;
+                            let text = source.source.clone();
+                            state.rendered_source.set(Some(source));
+                            tracing::trace!(%location, "Rendered as Markdown");
+                            show_changes(state, location.clone(), text, generation).await;
                         }
-                    } else {
-                        // Non-markdown file, render as plain text directly
-                        tracing::info!("Rendering non-markdown file as plain text: {:?}", &file);
-                        let escaped_content = html_escape::encode_text(&content);
-                        let plain_html = format!(
-                            r#"<pre class="plain-text-viewer">{}</pre>"#,
-                            escaped_content
-                        );
-                        html.set(plain_html);
-                        loaded.set(Some(location.clone()));
-                        state.headings.set(Vec::new());
-                        state.rendered_source.set(None);
-                        state.reading_profile.set(None);
-                        forget_changes(state);
+                        // Not Markdown, or Markdown that did not render: shown
+                        // as the plain text it is.
+                        failed => {
+                            if let Some(Err(error)) = failed {
+                                tracing::warn!(%location, %error, "Markdown parsing failed, rendering as plain text");
+                            }
+                            let escaped_content = html_escape::encode_text(&content);
+                            let plain_html = format!(
+                                r#"<pre class="plain-text-viewer">{}</pre>"#,
+                                escaped_content
+                            );
+                            html.set(plain_html);
+                            loaded.set(Some(location.clone()));
+                            state.headings.set(Vec::new());
+                            state.rendered_source.set(None);
+                            state.reading_profile.set(None);
+                            forget_changes(state);
+                        }
                     }
 
                     // The reader's highlights go on first: the search marks
@@ -247,10 +240,7 @@ fn use_file_loader(
                     // This preserves search state across document changes
                     reapply_search(&show).await;
                 }
-                Err(error) => {
-                    tracing::warn!(?file, %error, "Failed to read file as text");
-                    let reason = Unreadable::from(&error);
-
+                Err(reason) => {
                     // Report the failure as the document's content
                     let failed = location.clone();
                     state.update_document(move |document| {
@@ -264,6 +254,28 @@ fn use_file_loader(
             }
         });
     });
+}
+
+/// The text of the document at `location`, and whether it is Markdown: a
+/// file by its extension, and whatever a driver brings, which is Markdown by
+/// the protocol.
+async fn read_document(location: &Location) -> Result<(String, bool), Unreadable> {
+    match location {
+        Location::Local(file) => match tokio::fs::read_to_string(file).await {
+            Ok(content) => Ok((content, is_markdown_file(file))),
+            Err(error) => {
+                tracing::warn!(?file, %error, "Failed to read file as text");
+                Err(Unreadable::from(&error))
+            }
+        },
+        Location::Remote(remote) => match crate::mounts::read(remote.clone()).await {
+            Ok(document) => Ok((document.text, true)),
+            Err(failure) => {
+                tracing::warn!(%location, %failure, "A mounted document could not be read");
+                Err(Unreadable::Source(failure))
+            }
+        },
+    }
 }
 
 /// Mark the changes again when the configuration changes, so that turning
@@ -539,13 +551,46 @@ fn use_file_watcher(location: ReadSignal<Location>, mut state: AppState) {
     use_watch(
         location,
         |location| match location {
-            Location::Local(path) => FILE_WATCHER.watch(path),
+            Location::Local(path) => FILE_WATCHER.watch(path).map(DocumentChanges::File),
+            Location::Remote(at) => Ok(DocumentChanges::Source {
+                changes: crate::mounts::MOUNTS.subscribe(),
+                at,
+            }),
         },
         move |()| {
-            tracing::info!(location = ?*location.peek(), "File change detected, reloading");
+            tracing::info!(location = ?*location.peek(), "Document change detected, reloading");
             state.reload_document();
         },
     );
+}
+
+/// What says the document on screen changed: the file's watch, or its
+/// driver's word.
+enum DocumentChanges {
+    File(crate::watcher::Watch<()>),
+    Source {
+        changes: tokio::sync::broadcast::Receiver<crate::mounts::SourceChange>,
+        at: arto_types::RemoteLocation,
+    },
+}
+
+impl Changes for DocumentChanges {
+    type Item = ();
+
+    async fn recv(&mut self) -> Option<()> {
+        match self {
+            Self::File(watch) => watch.recv().await,
+            Self::Source { changes, at } => loop {
+                match changes.recv().await {
+                    Ok(change) if change.touches(at) => return Some(()),
+                    Ok(_) => {}
+                    // Missed changes may have been this one's.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => return Some(()),
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+                }
+            },
+        }
+    }
 }
 
 /// Hook to setup JavaScript handler for markdown link clicks
@@ -688,8 +733,9 @@ fn use_clipboard_handlers() {
 /// This preserves text selection in the content.
 fn use_context_menu_handler(location: ReadSignal<Location>) {
     use_effect(move || {
-        let Location::Local(file) = location();
-        let base_dir = base_dir_of(&file);
+        // The menu's path actions are a file's; a mounted document has none.
+        let file = crate::utils::paths::local_path(&location()).map(Path::to_path_buf);
+        let base_dir = file.as_deref().map(base_dir_of).unwrap_or_default();
 
         // Setup JS context menu handler using the exported function
         let mut eval_provider = document::eval(&once_arto_has(
@@ -703,10 +749,53 @@ fn use_context_menu_handler(location: ReadSignal<Location>) {
                 // Write to global state (doesn't subscribe FileViewer)
                 open_context_menu(ContentContextMenuState {
                     data,
-                    current_file: Some(file.clone()),
+                    current_file: file.clone(),
                     base_dir: base_dir.clone(),
                 });
             }
         });
     });
+}
+
+/// The loads of the page in the order they began, so that only the latest
+/// may put what it read on the page.
+#[derive(Clone, Default)]
+struct LoadTurns(std::rc::Rc<std::cell::Cell<u64>>);
+
+impl LoadTurns {
+    fn begin(&self) -> LoadTurn {
+        let number = self.0.get() + 1;
+        self.0.set(number);
+        LoadTurn {
+            turns: self.clone(),
+            number,
+        }
+    }
+}
+
+struct LoadTurn {
+    turns: LoadTurns,
+    number: u64,
+}
+
+impl LoadTurn {
+    fn is_latest(&self) -> bool {
+        self.turns.0.get() == self.number
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_load_begun_last_may_fill_the_page() {
+        let turns = LoadTurns::default();
+
+        let first = turns.begin();
+        let second = turns.begin();
+
+        assert!(!first.is_latest());
+        assert!(second.is_latest());
+    }
 }

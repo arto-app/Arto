@@ -26,6 +26,9 @@ pub fn split_link_fragment(link: &str) -> (&str, Option<String>) {
 /// The document a link's `path` (its fragment already split off) names, read
 /// relative to `current`: for a file, relative to its directory and
 /// canonicalized; `None` when there is no such file.
+///
+/// A link in a mounted document is answered by its driver, which takes a
+/// round trip: this answers `None` for one, and [`resolve_link`] asks.
 pub fn resolve_document_link(current: &Location, path: &str) -> Option<Location> {
     match current {
         Location::Local(current_file) => {
@@ -35,6 +38,17 @@ pub fn resolve_document_link(current: &Location, path: &str) -> Option<Location>
                 .unwrap_or_else(|| PathBuf::from("."));
             resolve_link_path(&base_dir, path).map(Location::Local)
         }
+        Location::Remote(_) => None,
+    }
+}
+
+/// [`resolve_document_link`], asking the driver of a mounted document where
+/// a link in it leads. A link that is only a fragment stays in the document.
+pub async fn resolve_link(current: Location, path: String) -> Option<Location> {
+    match current {
+        Location::Local(_) => resolve_document_link(&current, &path),
+        Location::Remote(_) if path.is_empty() => Some(current),
+        Location::Remote(from) => crate::mounts::resolve(from, path).await,
     }
 }
 
@@ -114,6 +128,16 @@ mod tests {
         assert_eq!(
             resolved,
             Some(Location::from(target.canonicalize().unwrap()))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_fragment_alone_in_a_mounted_document_stays_in_it() {
+        let current = Location::Remote(arto_types::RemoteLocation::new("wiki", "guide"));
+
+        assert_eq!(
+            resolve_link(current.clone(), String::new()).await,
+            Some(current)
         );
     }
 

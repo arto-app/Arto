@@ -217,8 +217,11 @@ pub fn rows_for(sources: Sources<'_>, query: &str) -> Vec<Row> {
         .iter()
         .filter_map(Row::location)
         .chain(sources.current)
-        .map(|location| match location {
-            Location::Local(path) => path.clone(),
+        .filter_map(|location| match location {
+            Location::Local(path) => Some(path.clone()),
+            // The files offered below are files; a mounted document is
+            // never among them.
+            Location::Remote(_) => None,
         })
         .collect();
     rows.extend(
@@ -544,6 +547,7 @@ fn shortcut_hint(action: Action) -> Option<String> {
 fn parent_label(location: &Location) -> String {
     match location {
         Location::Local(path) => crate::utils::paths::parent_label(path),
+        Location::Remote(remote) => crate::mounts::label(&remote.mount),
     }
 }
 

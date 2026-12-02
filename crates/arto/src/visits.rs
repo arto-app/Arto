@@ -195,6 +195,7 @@ pub fn last_read_under(dir: &Path) -> Option<DateTime<Local>> {
         .iter()
         .find(|visit| match &visit.location {
             Location::Local(path) => path.starts_with(dir),
+            Location::Remote(_) => false,
         })
         .map(|visit| visit.at)
 }

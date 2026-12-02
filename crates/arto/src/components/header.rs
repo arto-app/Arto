@@ -39,7 +39,7 @@ pub fn Header() -> Element {
         // Set reloading state
         is_reloading_write.set(true);
 
-        state.reload_document();
+        state.reload_document_afresh();
 
         // Reset reloading state after animation
         spawn(async move {
@@ -99,14 +99,23 @@ pub fn Header() -> Element {
                         // Bookmark button
                         BookmarkButton { location: location.clone() }
 
+                        // A file's path, or the link to a mounted document
+                        // where its source shows it — which not every
+                        // source has.
+                        if let Some((copied, title)) = match &location {
+                            Location::Local(path) => Some((
+                                path.to_string_lossy().to_string(),
+                                t!("header.copy_full_path").to_string(),
+                            )),
+                            Location::Remote(_) => crate::mounts::url(&location)
+                                .map(|url| (url, t!("header.copy_source_url").to_string())),
+                        } {
                         button {
                             class: "nav-button copy-button",
                             class: if *is_copied.read() { "copied" },
-                            title: t!("header.copy_full_path").to_string(),
+                            title,
                             onclick: {
-                                let path_str = match &location {
-                                    Location::Local(path) => path.to_string_lossy().to_string(),
-                                };
+                                let path_str = copied;
                                 move |_| {
                                     crate::utils::clipboard::copy_text(&path_str);
                                     // Show success feedback
@@ -120,6 +129,7 @@ pub fn Header() -> Element {
                             Icon {
                                 name: if *is_copied.read() { IconName::Check } else { IconName::Copy },
                             }
+                        }
                         }
 
                         // Reload button (next to copy button)

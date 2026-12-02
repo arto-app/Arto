@@ -276,14 +276,31 @@ impl<T> Drop for Watch<T> {
     }
 }
 
+/// What tells a component that something it shows has changed: a watch on
+/// disk, or a source's word that a document of its changed.
+pub trait Changes {
+    type Item;
+
+    /// The next change, or `None` once no more can come.
+    fn recv(&mut self) -> impl std::future::Future<Output = Option<Self::Item>>;
+}
+
+impl<T> Changes for Watch<T> {
+    type Item = T;
+
+    async fn recv(&mut self) -> Option<T> {
+        Watch::recv(self).await
+    }
+}
+
 /// Listen to what `path` names for as long as the calling component shows it.
 ///
 /// `path` is whatever the component names it by; `watch` turns it into the
-/// watch on disk.
-pub fn use_watch<P: Clone + std::fmt::Debug + 'static, T: 'static>(
+/// watch on disk, or whatever else tells of its changes.
+pub fn use_watch<P: Clone + std::fmt::Debug + 'static, W: Changes + 'static>(
     path: ReadSignal<P>,
-    watch: impl Fn(P) -> WatcherResult<Watch<T>> + 'static,
-    on_change: impl FnMut(T) + Clone + 'static,
+    watch: impl Fn(P) -> WatcherResult<W> + 'static,
+    on_change: impl FnMut(W::Item) + Clone + 'static,
 ) {
     let mut listening = use_hook(|| CopyValue::new(None::<Task>));
     use_effect(move || {

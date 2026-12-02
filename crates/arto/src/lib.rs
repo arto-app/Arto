@@ -23,6 +23,7 @@ mod link_target;
 mod markdown;
 #[cfg(target_os = "macos")]
 mod menu;
+mod mounts;
 mod pinned_search;
 mod reading_time;
 pub mod relaunch;
@@ -104,6 +105,9 @@ pub fn run(invocation: cli::CliInvocation) -> RunResult {
 
     // Pick up edits made to config.json outside the preferences window
     config::watch_config_files();
+
+    // Serve the mounts the configuration names, and follow it as it changes
+    mounts::follow_configuration();
 
     // Push CLI request to IPC event queue (MainApp will pop and apply it as initial state)
     //
@@ -207,7 +211,10 @@ fn handle_app_event<T>(event: &Event<'_, T>) {
         } => {
             window::update_last_focused_window(*window_id);
         }
-        Event::LoopDestroyed => relaunch::on_loop_destroyed(),
+        Event::LoopDestroyed => {
+            mounts::stop_all();
+            relaunch::on_loop_destroyed();
+        }
         Event::MainEventsCleared => {
             // On Windows and Linux this is where the IPC queue is drained:
             // the IPC thread can only make the loop come round (see

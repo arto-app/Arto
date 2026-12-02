@@ -46,12 +46,19 @@ pub fn Breadcrumb(label: String) -> Element {
     // width is the part nearest the name.
     let prefix = current
         .as_ref()
-        .and_then(|location| {
-            let Location::Local(file) = location;
-            let sidebar = state.sidebar.read();
-            let root = sidebar.roots.covering(file)?;
-            let parent = file.parent()?;
-            Some(trail(root, parent))
+        .and_then(|location| match location {
+            Location::Local(file) => {
+                let sidebar = state.sidebar.read();
+                let root = sidebar.roots.covering(file)?;
+                let parent = file.parent()?;
+                Some(trail(root, parent))
+            }
+            // A mounted document is reached through its source, whatever
+            // its pages above it are called.
+            Location::Remote(remote) => Some(format!(
+                "{} / \u{200e}",
+                crate::mounts::label(&remote.mount)
+            )),
         })
         .unwrap_or_default();
     let rows: Vec<Visit> = {

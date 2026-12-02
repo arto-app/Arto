@@ -80,11 +80,22 @@ pub fn true_spelling(path: &Path) -> std::path::PathBuf {
     path.to_path_buf()
 }
 
+/// The file `location` is, for what only a file has — a place in the
+/// Finder, a path to copy, a folder around it. `None` for a document of a
+/// mounted source.
+pub fn local_path(location: &Location) -> Option<&Path> {
+    match location {
+        Location::Local(path) => Some(path),
+        Location::Remote(_) => None,
+    }
+}
+
 /// A document's location as its own source spells it: a file's
 /// [`true_spelling`].
 pub fn true_location(location: &Location) -> Location {
     match location {
         Location::Local(path) => Location::Local(true_spelling(path)),
+        Location::Remote(_) => location.clone(),
     }
 }
 
@@ -144,6 +155,7 @@ pub fn storage_key(document: &Location) -> String {
             let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
             true_spelling(&real).to_string_lossy().into_owned()
         }
+        Location::Remote(_) => document.to_string(),
     }
 }
 
@@ -153,16 +165,8 @@ pub fn storage_key(document: &Location) -> String {
 /// a whole path does not fit a column, so every list that offers documents
 /// says exactly this much and keeps the path for the row's title.
 pub fn short_name(document: &Location) -> String {
-    let Location::Local(path) = document;
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string());
-
-    match folder_name(path) {
-        folder if folder.is_empty() => name,
-        folder => format!("{folder}/{name}"),
-    }
+    let (folder, name) = split_name(document);
+    format!("{folder}{name}")
 }
 
 /// The same name in its two halves: the folder with its slash, and the file.
@@ -171,15 +175,42 @@ pub fn short_name(document: &Location) -> String {
 /// all it is there for, so a list draws it a step quieter than the name it
 /// qualifies. Splitting is this function's job rather than each list's.
 pub fn split_name(document: &Location) -> (String, String) {
-    let Location::Local(path) = document;
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string());
+    split_name_with(document, &crate::mounts::title, &crate::mounts::label)
+}
 
-    match folder_name(path) {
-        folder if folder.is_empty() => (String::new(), name),
-        folder => (format!("{folder}/"), name),
+/// [`split_name`], asking `title` for a mounted document's title and
+/// `label` for its mount's.
+///
+/// A mounted document sits in no folder on this disk; what tells two of one
+/// title apart is the source each comes from.
+fn split_name_with(
+    document: &Location,
+    title: &dyn Fn(&Location) -> Option<String>,
+    label: &dyn Fn(&str) -> String,
+) -> (String, String) {
+    let name = name_with(document, title);
+    match document {
+        Location::Local(path) => match folder_name(path) {
+            folder if folder.is_empty() => (String::new(), name),
+            folder => (format!("{folder}/"), name),
+        },
+        Location::Remote(remote) => (format!("{}/", label(&remote.mount)), name),
+    }
+}
+
+/// A document's own name, without where it is kept: a file's name, or the
+/// title a mounted document's driver gave it — its key until one has.
+pub fn document_name(document: &Location) -> String {
+    name_with(document, &crate::mounts::title)
+}
+
+fn name_with(document: &Location, title: &dyn Fn(&Location) -> Option<String>) -> String {
+    match document {
+        Location::Local(path) => path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string()),
+        Location::Remote(remote) => title(document).unwrap_or_else(|| remote.key.clone()),
     }
 }
 
@@ -327,6 +358,40 @@ mod tests {
         assert_eq!(folder, "samples/".to_string());
         assert_eq!(name, "README.md".to_string());
         assert_eq!(format!("{folder}{name}"), short_name(&document));
+    }
+
+    fn mounted(key: &str) -> Location {
+        Location::Remote(arto_types::RemoteLocation::new("wiki", key))
+    }
+
+    fn wiki_label(mount: &str) -> String {
+        format!("{} label", mount)
+    }
+
+    #[test]
+    fn a_mounted_document_is_named_by_its_source_and_its_title() {
+        let titled = |_: &Location| Some("Onboarding".to_string());
+
+        assert_eq!(
+            split_name_with(&mounted("Xk2c9"), &titled, &wiki_label),
+            ("wiki label/".to_string(), "Onboarding".to_string())
+        );
+    }
+
+    #[test]
+    fn a_mounted_document_with_no_title_yet_is_named_by_its_key() {
+        let untitled = |_: &Location| None;
+
+        assert_eq!(
+            split_name_with(&mounted("Xk2c9"), &untitled, &wiki_label).1,
+            "Xk2c9"
+        );
+    }
+
+    #[test]
+    fn a_mounted_document_is_filed_under_its_location() {
+        assert_eq!(storage_key(&mounted("a/b")), "arto-mount://wiki/a%2Fb");
+        assert_eq!(true_location(&mounted("a")), mounted("a"));
     }
 
     #[test]

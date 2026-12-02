@@ -235,6 +235,11 @@ impl Query {
     pub fn rank_location(&self, location: &Location) -> Option<Rank> {
         match location {
             Location::Local(path) => self.rank_path(path),
+            // Ranked as a file named by its title in a folder named by its
+            // source, which is how the lists name it.
+            Location::Remote(_) => self.rank_path(std::path::Path::new(
+                &crate::utils::paths::short_name(location),
+            )),
         }
     }
 

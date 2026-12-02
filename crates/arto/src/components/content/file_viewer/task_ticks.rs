@@ -70,7 +70,11 @@ fn write(rendered: &RenderedSource, tick: Tick) -> bool {
     if !reading.tick_tasks {
         return false;
     }
-    let Location::Local(file) = &rendered.location;
+    let file = match &rendered.location {
+        Location::Local(file) => file,
+        // A mounted source is read, never written to.
+        Location::Remote(_) => return false,
+    };
     match tick_file(file, &rendered.source, tick) {
         Ok(before) => {
             if reading.show_changes {

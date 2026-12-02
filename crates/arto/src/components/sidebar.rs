@@ -1,6 +1,7 @@
 pub mod context_menu;
 pub mod file_explorer;
 pub mod links;
+pub mod mount_tree;
 pub mod quick_access;
 pub mod rail;
 pub mod recent;

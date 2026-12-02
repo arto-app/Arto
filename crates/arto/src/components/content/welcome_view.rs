@@ -139,9 +139,10 @@ pub fn WelcomeView() -> Element {
                                     location: Location::from(&place),
                                     icon: IconName::Folder,
                                     when: when_read(crate::visits::last_read_under(&place), now),
-                                    on_pick: move |place: Location| {
-                                        let Location::Local(place) = place;
-                                        state.add_root(&place)
+                                    on_pick: move |place: Location| match place {
+                                        Location::Local(place) => state.add_root(&place),
+                                        // A place is a folder on this disk.
+                                        Location::Remote(_) => {}
                                     },
                                 }
                             }
