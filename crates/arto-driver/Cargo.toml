@@ -1,0 +1,25 @@
+[package]
+name = "arto-driver"
+description = "The protocol a driver speaks to bring documents from a mounted source into Arto: its messages, a client for Arto's side and a server for the driver's"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords = ["arto", "driver", "json-rpc"]
+categories = ["network-programming"]
+# Part of the app, not a library others build on: only the renderer,
+# released from arto-app/arto-markdown, is published.
+publish = false
+
+[dependencies]
+# The framing and the envelope are the socket protocol's: a driver speaks
+# what Arto already speaks to its other peers, so neither is written twice.
+arto-lsp.workspace = true
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
