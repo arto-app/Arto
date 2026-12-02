@@ -1,8 +1,8 @@
 //! Ticks the reader makes on the page, written to the file on screen.
 
+use arto_types::Location;
 use dioxus::prelude::*;
 use serde::Deserialize;
-use std::path::Path;
 
 use crate::config::CONFIG;
 use crate::lenses::RenderedSource;
@@ -70,11 +70,11 @@ fn write(rendered: &RenderedSource, tick: Tick) -> bool {
     if !reading.tick_tasks {
         return false;
     }
-    let file: &Path = &rendered.path;
+    let Location::Local(file) = &rendered.location;
     match tick_file(file, &rendered.source, tick) {
         Ok(before) => {
             if reading.show_changes {
-                crate::baselines::carry_tick(file, &before, tick);
+                crate::baselines::carry_tick(&rendered.location, &before, tick);
             }
             tracing::info!(
                 ?file,

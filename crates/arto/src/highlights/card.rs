@@ -6,10 +6,10 @@
 //! the highlight is: the page measures it (`frontend/src/user-highlights.ts`)
 //! either with the click that opened it, or when asked by id.
 
+use arto_types::Location;
 use dioxus::document;
 use dioxus::prelude::*;
 use serde::Deserialize;
-use std::path::PathBuf;
 
 use super::HighlightId;
 use crate::state::AppState;
@@ -27,7 +27,7 @@ pub struct Rect {
 /// The highlight whose card is open, on the document it was opened on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OpenCard {
-    pub document: PathBuf,
+    pub document: Location,
     pub id: HighlightId,
     /// Where the highlight was drawn when the card opened.
     pub rect: Rect,
@@ -77,9 +77,9 @@ pub fn place(rect: Rect, width: f64, height: f64) -> Placement {
 /// Only while `document` is still the one shown: the page is asked where a
 /// highlight is, and the reader can have moved on by the time it answers —
 /// a card opened then would take a note for a highlight not on the page.
-pub fn open(mut state: AppState, document: PathBuf, id: HighlightId, rect: Rect) {
+pub fn open(mut state: AppState, document: Location, id: HighlightId, rect: Rect) {
     let shown = state
-        .current_file()
+        .current_location()
         .is_some_and(|shown| super::same_document(&shown, &document));
     if !shown {
         return;
@@ -100,7 +100,7 @@ fn count_ask(mut state: AppState) -> u64 {
 
 /// Open the card the page answered ask `asked` with, unless a card was
 /// asked for since.
-fn answer(state: AppState, asked: u64, document: PathBuf, id: HighlightId, rect: Rect) {
+fn answer(state: AppState, asked: u64, document: Location, id: HighlightId, rect: Rect) {
     if *state.highlight_card_asks.peek() == asked {
         open(state, document, id, rect);
     }
@@ -119,7 +119,7 @@ pub fn reveal(state: AppState, id: HighlightId) {
 /// Ask the page where the highlight `id` is with `ask` (`rectOf` or
 /// `reveal`), and open its card there if it is on the page.
 fn ask_and_open(state: AppState, id: HighlightId, ask: &'static str) {
-    let Some(document) = state.current_file() else {
+    let Some(document) = state.current_location() else {
         return;
     };
     let arg = serde_json::to_string(id.as_ref()).unwrap_or_default();
@@ -218,7 +218,9 @@ mod tests {
             let mut state = AppState::default();
             state
                 .document
-                .set(crate::state::Document::new("/tmp/shown.md"));
+                .set(crate::state::Document::new(std::path::Path::new(
+                    "/tmp/shown.md",
+                )));
             f(state);
         });
     }
@@ -229,7 +231,7 @@ mod tests {
             let id = HighlightId::from("h".to_string());
             open(
                 state,
-                "/tmp/shown.md".into(),
+                std::path::PathBuf::from("/tmp/shown.md").into(),
                 id.clone(),
                 rect(0.0, 0.0, 1.0, 1.0),
             );
@@ -247,7 +249,7 @@ mod tests {
             let clicked = HighlightId::from("clicked".to_string());
             open(
                 state,
-                "/tmp/shown.md".into(),
+                std::path::PathBuf::from("/tmp/shown.md").into(),
                 clicked.clone(),
                 rect(0.0, 0.0, 1.0, 1.0),
             );
@@ -256,7 +258,7 @@ mod tests {
             answer(
                 state,
                 asked,
-                "/tmp/shown.md".into(),
+                std::path::PathBuf::from("/tmp/shown.md").into(),
                 late,
                 rect(0.0, 0.0, 1.0, 1.0),
             );
@@ -278,7 +280,7 @@ mod tests {
             answer(
                 state,
                 asked,
-                "/tmp/shown.md".into(),
+                std::path::PathBuf::from("/tmp/shown.md").into(),
                 id,
                 rect(0.0, 0.0, 1.0, 1.0),
             );
@@ -295,7 +297,7 @@ mod tests {
             answer(
                 state,
                 asked,
-                "/tmp/shown.md".into(),
+                std::path::PathBuf::from("/tmp/shown.md").into(),
                 id.clone(),
                 rect(0.0, 0.0, 1.0, 1.0),
             );
@@ -311,7 +313,12 @@ mod tests {
     fn the_card_stays_shut_once_the_reader_has_moved_to_another_document() {
         with_state(|state| {
             let id = HighlightId::from("h".to_string());
-            open(state, "/tmp/left.md".into(), id, rect(0.0, 0.0, 1.0, 1.0));
+            open(
+                state,
+                std::path::PathBuf::from("/tmp/left.md").into(),
+                id,
+                rect(0.0, 0.0, 1.0, 1.0),
+            );
             assert_eq!(*state.highlight_card.peek(), None);
         });
     }

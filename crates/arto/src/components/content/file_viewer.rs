@@ -1,6 +1,7 @@
 mod task_ticks;
 mod viewer_window_bridge;
 
+use arto_types::Location;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -60,29 +61,29 @@ fn base_dir_of(file: &Path) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// `file` is a `ReadSignal` so the hooks below re-run when the parent passes
-/// a different path: reading it inside an effect subscribes the effect, which
+/// `location` is a `ReadSignal` so the hooks below re-run when the parent
+/// passes a different document: reading it inside an effect subscribes the effect, which
 /// is what `use_reactive!` used to emulate for a plain value.
 #[component]
-pub fn FileViewer(file: ReadSignal<PathBuf>) -> Element {
+pub fn FileViewer(location: ReadSignal<Location>) -> Element {
     let state = use_context::<AppState>();
     let html = use_signal(String::new);
-    // The file whose HTML `html` holds, set in the same breath, so the page
+    // The document whose HTML `html` holds, set in the same breath, so the page
     // can tell a document that has arrived from one still being read: the
     // ready reporter waits for it before asking for a render.
-    let loaded = use_signal(|| None::<PathBuf>);
+    let loaded = use_signal(|| None::<Location>);
 
     // Setup component hooks
-    use_file_loader(file, html, loaded, state);
-    use_file_watcher(file, state);
+    use_file_loader(location, html, loaded, state);
+    use_file_watcher(location, state);
     use_changes_on_config(state);
-    use_link_click_handler(file, state);
-    use_link_preview_handler(file);
+    use_link_click_handler(location, state);
+    use_link_preview_handler(location);
     use_task_ticks(state);
     use_viewer_window_bridge(state);
     use_clipboard_handlers();
-    use_context_menu_handler(file);
-    use_page_highlights(file, state);
+    use_context_menu_handler(location);
+    use_page_highlights(location, state);
     // A page that is gone has no source; the lens following it closes. It
     // has also been read: the window closed on it, or the welcome page took
     // its place.
@@ -133,7 +134,7 @@ pub fn FileViewer(file: ReadSignal<PathBuf>) -> Element {
                 // document's Han characters with Japanese glyphs.
                 lang: "",
                 "data-render-generation": generation,
-                "data-arto-loaded": loaded.read().as_ref().map(|file| file.to_string_lossy().into_owned()),
+                "data-arto-loaded": loaded.read().as_ref().map(|location| location.to_string()),
                 dangerous_inner_html: "{html}"
             }
             // Where the marks of what changed since last read are drawn,
@@ -149,13 +150,13 @@ pub fn FileViewer(file: ReadSignal<PathBuf>) -> Element {
 
 /// Hook to load and render file content
 fn use_file_loader(
-    file: ReadSignal<PathBuf>,
+    location: ReadSignal<Location>,
     html: Signal<String>,
-    loaded: Signal<Option<PathBuf>>,
+    loaded: Signal<Option<Location>>,
     mut state: AppState,
 ) {
     use_effect(move || {
-        let file = file();
+        let location = location();
         let mut html = html;
         let mut loaded = loaded;
         // Reading reload_trigger subscribes this effect to it, so a manual
@@ -173,6 +174,7 @@ fn use_file_loader(
         handle_scroll_anchor(&mut state);
 
         spawn(async move {
+            let Location::Local(file) = location.clone();
             tracing::info!("Loading and rendering file: {:?}", &file);
 
             // Try to read as string (UTF-8 text file)
@@ -184,15 +186,15 @@ fn use_file_loader(
                         match render_to_html_with_toc(&content, &file) {
                             Ok(rendered) => {
                                 html.set(rendered.html);
-                                loaded.set(Some(file.clone()));
+                                loaded.set(Some(location.clone()));
                                 state.headings.set(rendered.headings);
                                 state.reading_profile.set(Some(Arc::new(rendered.reading)));
-                                let source = RenderedSource::new(file.clone(), content);
+                                let source = RenderedSource::new(location.clone(), content);
                                 let generation = source.generation;
                                 let text = source.source.clone();
                                 state.rendered_source.set(Some(source));
                                 tracing::trace!("Rendered as Markdown: {:?}", &file);
-                                show_changes(state, file.clone(), text, generation).await;
+                                show_changes(state, location.clone(), text, generation).await;
                             }
                             Err(e) => {
                                 // Markdown parsing failed, render as plain text
@@ -207,7 +209,7 @@ fn use_file_loader(
                                     escaped_content
                                 );
                                 html.set(plain_html);
-                                loaded.set(Some(file.clone()));
+                                loaded.set(Some(location.clone()));
                                 state.headings.set(Vec::new());
                                 state.rendered_source.set(None);
                                 state.reading_profile.set(None);
@@ -223,7 +225,7 @@ fn use_file_loader(
                             escaped_content
                         );
                         html.set(plain_html);
-                        loaded.set(Some(file.clone()));
+                        loaded.set(Some(location.clone()));
                         state.headings.set(Vec::new());
                         state.rendered_source.set(None);
                         state.reading_profile.set(None);
@@ -238,8 +240,8 @@ fn use_file_loader(
                         .peek()
                         .as_ref()
                         .map(|rendered| rendered.generation);
-                    let highlights = take_up(state, generation.and(Some(file.as_path())));
-                    let show = show_js(&file, &highlights, generation);
+                    let highlights = take_up(state, generation.and(Some(&location)));
+                    let show = show_js(&location, &highlights, generation);
 
                     // Re-apply search highlighting after content changes
                     // This preserves search state across document changes
@@ -250,9 +252,9 @@ fn use_file_loader(
                     let reason = Unreadable::from(&error);
 
                     // Report the failure as the document's content
-                    let file_clone = file.clone();
+                    let failed = location.clone();
                     state.update_document(move |document| {
-                        document.content = DocumentContent::FileError(file_clone, reason);
+                        document.content = DocumentContent::FileError(failed, reason);
                     });
                     state.rendered_source.set(None);
                     state.reading_profile.set(None);
@@ -274,18 +276,24 @@ fn use_changes_on_config(state: AppState) {
             return;
         };
         spawn(async move {
-            show_changes(state, rendered.path, rendered.source, rendered.generation).await;
+            show_changes(
+                state,
+                rendered.location,
+                rendered.source,
+                rendered.generation,
+            )
+            .await;
         });
     });
 }
 
-/// Mark on the page what changed in `file` since it was last read, for the
+/// Mark on the page what changed in `document` since it was last read, for the
 /// render `generation` drawn from `source`.
 ///
 /// Reading the version last read and comparing it is file work and a diff,
 /// so it runs off the UI thread; by the time it is done the reader may have
 /// moved on, and a result for a render no longer on screen is dropped.
-async fn show_changes(mut state: AppState, file: PathBuf, source: Arc<str>, generation: u64) {
+async fn show_changes(mut state: AppState, document: Location, source: Arc<str>, generation: u64) {
     let reading = CONFIG.read().reading.clone();
     let comparison = if reading.show_changes {
         tokio::task::spawn_blocking(move || {
@@ -293,7 +301,7 @@ async fn show_changes(mut state: AppState, file: PathBuf, source: Arc<str>, gene
             if !CONFIG.read().reading.show_changes {
                 return crate::baselines::Comparison::default();
             }
-            crate::baselines::compare(&file, &source, reading.ignore_whitespace_changes)
+            crate::baselines::compare(&document, &source, reading.ignore_whitespace_changes)
         })
         .await
         .unwrap_or_default()
@@ -527,21 +535,23 @@ async fn reapply_search(before: &str) {
 }
 
 /// Hook to watch file for changes and trigger reload
-fn use_file_watcher(file: ReadSignal<PathBuf>, mut state: AppState) {
+fn use_file_watcher(location: ReadSignal<Location>, mut state: AppState) {
     use_watch(
-        file,
-        |path| FILE_WATCHER.watch(path),
+        location,
+        |location| match location {
+            Location::Local(path) => FILE_WATCHER.watch(path),
+        },
         move |()| {
-            tracing::info!(file = ?*file.peek(), "File change detected, reloading");
+            tracing::info!(location = ?*location.peek(), "File change detected, reloading");
             state.reload_document();
         },
     );
 }
 
 /// Hook to setup JavaScript handler for markdown link clicks
-fn use_link_click_handler(file: ReadSignal<PathBuf>, state: AppState) {
+fn use_link_click_handler(location: ReadSignal<Location>, state: AppState) {
     use_effect(move || {
-        let file = file();
+        let location = location();
         let mut eval_provider = document::eval(indoc::indoc! {r#"
             window.handleMarkdownLinkClick = (path, button) => {
                 // Where to come back to, named by content rather than by
@@ -562,7 +572,7 @@ fn use_link_click_handler(file: ReadSignal<PathBuf>, state: AppState) {
 
         spawn(async move {
             while let Ok(click_data) = eval_provider.recv::<LinkClickData>().await {
-                handle_link_click(click_data, &file, &mut state_clone);
+                handle_link_click(click_data, &location, &mut state_clone);
             }
         });
     });
@@ -573,9 +583,9 @@ fn use_link_click_handler(file: ReadSignal<PathBuf>, state: AppState) {
 /// The page registers the request callback once `window.Arto` exists, which
 /// may be after this effect runs, hence the wait. Each answer goes back as
 /// `resolve(seq, html | null)`.
-fn use_link_preview_handler(file: ReadSignal<PathBuf>) {
+fn use_link_preview_handler(location: ReadSignal<Location>) {
     use_effect(move || {
-        let file = file();
+        let location = location();
         let mut eval_provider = document::eval(&once_arto_has(
             "linkPreview.onRequest",
             "window.Arto.linkPreview.onRequest((request) => dioxus.send(request));",
@@ -587,9 +597,9 @@ fn use_link_preview_handler(file: ReadSignal<PathBuf>) {
             {
                 // Each on its own, so a large document being rendered does
                 // not hold up the answer for the link the pointer moved to.
-                let file = file.clone();
+                let location = location.clone();
                 spawn(async move {
-                    let html = match crate::link_preview::preview(file, link.clone()).await {
+                    let html = match crate::link_preview::preview(location, link.clone()).await {
                         Ok(html) => Some(html),
                         Err(reason) => {
                             tracing::debug!(%link, %reason, "No preview for link");
@@ -608,7 +618,7 @@ fn use_link_preview_handler(file: ReadSignal<PathBuf>) {
 }
 
 /// Handle a markdown link click event
-fn handle_link_click(click_data: LinkClickData, current_file: &Path, state: &mut AppState) {
+fn handle_link_click(click_data: LinkClickData, current: &Location, state: &mut AppState) {
     let LinkClickData {
         path,
         button,
@@ -625,7 +635,7 @@ fn handle_link_click(click_data: LinkClickData, current_file: &Path, state: &mut
             return;
         }
     };
-    open_document_link(state, current_file, &path, how);
+    open_document_link(state, current, &path, how);
 }
 
 /// Hook to register Rust clipboard handlers accessible from JavaScript.
@@ -676,9 +686,9 @@ fn use_clipboard_handlers() {
 ///
 /// Uses global state to avoid re-rendering FileViewer when menu state changes.
 /// This preserves text selection in the content.
-fn use_context_menu_handler(file: ReadSignal<PathBuf>) {
+fn use_context_menu_handler(location: ReadSignal<Location>) {
     use_effect(move || {
-        let file = file();
+        let Location::Local(file) = location();
         let base_dir = base_dir_of(&file);
 
         // Setup JS context menu handler using the exported function

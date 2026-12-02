@@ -33,9 +33,9 @@ pub(super) fn panel_items(state: &AppState) -> Vec<crate::state::PanelRow> {
                 // the path would find the first of them wherever it was and
                 // never walk past it.
                 .flat_map(|(bucket, visits)| {
-                    visits
-                        .into_iter()
-                        .map(move |visit| (crate::state::Group::Day(bucket), visit.path.clone()))
+                    visits.into_iter().map(move |visit| {
+                        (crate::state::Group::Day(bucket), visit.location.clone())
+                    })
                 })
                 .collect()
         }
@@ -44,7 +44,7 @@ pub(super) fn panel_items(state: &AppState) -> Vec<crate::state::PanelRow> {
             .items
             .iter()
             .filter(|bookmark| !bookmark.is_dir())
-            .map(|bookmark| (crate::state::Group::Flat, bookmark.path.clone()))
+            .map(|bookmark| (crate::state::Group::Flat, bookmark.location.clone()))
             .collect(),
         // One row per document, however many of its lines link here: the
         // lines are drawn under it, and the row opens at the first of them.
@@ -53,7 +53,7 @@ pub(super) fn panel_items(state: &AppState) -> Vec<crate::state::PanelRow> {
                 found
                     .sources
                     .iter()
-                    .map(|source| (crate::state::Group::Flat, source.path.clone()))
+                    .map(|source| (crate::state::Group::Flat, Location::from(&source.path)))
                     .collect()
             })
             .unwrap_or_default(),
@@ -68,21 +68,21 @@ fn backlinks(state: &AppState) -> Option<std::sync::Arc<crate::backlinks::Backli
 
 /// Open a document picked out of the panel — at the first line that links
 /// here, when the row is one of the Links face's.
-fn open_row_document(state: &mut AppState, path: &std::path::Path) {
+fn open_row_document(state: &mut AppState, location: &Location) {
     if state.sidebar.peek().face == crate::state::Face::Links {
         let line = backlinks(state).and_then(|found| {
             found
                 .sources
                 .iter()
-                .find(|source| source.path == path)
+                .find(|source| Location::from(&source.path) == *location)
                 .and_then(crate::backlinks::Source::first_line)
         });
         if let Some(line) = line {
-            state.open_from_panel_at(path, line);
+            state.open_from_panel_at(location.clone(), line);
             return;
         }
     }
-    state.open_from_panel(path);
+    state.open_from_panel(location.clone());
 }
 
 /// Put the cursor on the first row, if it is not on one already.
@@ -124,16 +124,21 @@ pub(super) fn step_face(state: &mut AppState, forward: bool) {
 }
 
 /// Which root of its own group the cursor's row descends from.
-fn root_of(state: &AppState, row: &crate::state::PanelRow) -> std::path::PathBuf {
-    let (group, path) = row;
+fn root_of(state: &AppState, row: &crate::state::PanelRow) -> Location {
+    let (group, location) = row;
     let roots = extract_sidebar_data(state)
         .map(|tree| tree.roots)
         .unwrap_or_default();
     roots
         .into_iter()
-        .find(|(row_group, root)| row_group == group && path.starts_with(root))
-        .map(|(_, root)| root)
-        .unwrap_or_else(|| path.to_path_buf())
+        .find(|(row_group, root)| {
+            row_group == group
+                && match location {
+                    Location::Local(path) => path.starts_with(root),
+                }
+        })
+        .map(|(_, root)| Location::Local(root))
+        .unwrap_or_else(|| location.clone())
 }
 
 /// What the tree is drawing, as the cursor needs to see it.
@@ -199,13 +204,16 @@ pub(super) fn dispatch_cursor_enter(state: &mut AppState) {
     let panel = *state.focused_panel.read();
     match panel {
         FocusedPanel::Panel => {
-            let Some((_, path)) = state.panel_cursor.read().clone() else {
+            let Some((_, location)) = state.panel_cursor.read().clone() else {
                 return;
             };
-            if path.is_dir() {
-                state.add_root(&path);
-            } else if path.exists() {
-                open_row_document(state, &path);
+            match &location {
+                Location::Local(path) if path.is_dir() => state.add_root(path),
+                Location::Local(path) => {
+                    if path.exists() {
+                        open_row_document(state, &location);
+                    }
+                }
             }
         }
         FocusedPanel::Content => {}
@@ -227,18 +235,19 @@ pub(super) fn open_panel_row(state: &mut AppState) {
     let Some(row) = state.panel_cursor.read().clone() else {
         return;
     };
-    let (group, path) = row.clone();
+    let (group, location) = row.clone();
 
+    let Location::Local(path) = &location;
     if !path.is_dir() {
         if path.exists() {
-            open_row_document(state, &path);
+            open_row_document(state, &location);
         }
         return;
     }
 
     let root = root_of(state, &row);
-    if !state.sidebar.peek().is_expanded(group, &root, &path) {
-        state.toggle_directory_expansion(group, &root, &path);
+    if !state.sidebar.peek().is_expanded(group, &root, &location) {
+        state.toggle_directory_expansion(group, &root, &location);
     }
     let items = panel_items(state);
     let next = items
@@ -258,10 +267,13 @@ pub(super) fn dispatch_cursor_collapse(state: &mut AppState) {
     let Some(row) = state.panel_cursor.read().clone() else {
         return;
     };
-    let (group, path) = row.clone();
+    let (group, location) = row.clone();
     let root = root_of(state, &row);
-    if path.is_dir() && state.sidebar.peek().is_expanded(group, &root, &path) {
-        state.toggle_directory_expansion(group, &root, &path);
+    let is_dir = match &location {
+        Location::Local(path) => path.is_dir(),
+    };
+    if is_dir && state.sidebar.peek().is_expanded(group, &root, &location) {
+        state.toggle_directory_expansion(group, &root, &location);
         return;
     }
     // Out of a folder is up to the one holding it, where the list has one.
@@ -273,10 +285,10 @@ pub(super) fn dispatch_cursor_collapse(state: &mut AppState) {
 }
 
 pub(super) fn toggle_bookmark_on_cursor_or_current(state: &mut AppState) {
-    let target_path = get_bookmark_target_path(state).or_else(|| get_current_file(state));
-    let Some(path) = target_path else { return };
+    let target = get_bookmark_target(state).or_else(|| get_current_location(state));
+    let Some(location) = target else { return };
 
-    let is_bookmarked = crate::bookmarks::toggle_bookmark(&path);
+    let is_bookmarked = crate::bookmarks::toggle_bookmark(location);
     if is_bookmarked {
         show_action_feedback(&t!("keybindings.feedback.bookmarked"));
     } else {
@@ -284,9 +296,13 @@ pub(super) fn toggle_bookmark_on_cursor_or_current(state: &mut AppState) {
     }
 }
 
-pub(super) fn get_bookmark_target_path(state: &AppState) -> Option<std::path::PathBuf> {
+pub(super) fn get_bookmark_target(state: &AppState) -> Option<Location> {
     match *state.focused_panel.read() {
-        FocusedPanel::Panel => state.panel_cursor.read().clone().map(|(_, path)| path),
+        FocusedPanel::Panel => state
+            .panel_cursor
+            .read()
+            .clone()
+            .map(|(_, location)| location),
         FocusedPanel::Content => None,
     }
 }
@@ -313,9 +329,10 @@ pub(super) fn toggle_show_all_files(state: &mut AppState) {
 }
 
 pub(super) fn set_parent_of_current_file_as_root(state: &mut AppState) {
-    let Some(file) = get_current_file(state) else {
+    let Some(location) = get_current_location(state) else {
         return;
     };
+    let Location::Local(file) = location;
     let Some(parent) = file.parent() else {
         return;
     };

@@ -7,7 +7,7 @@
 //! `window.Arto.print` in `frontend/src/main.ts`) so printed output is
 //! always light regardless of the UI theme.
 
-use std::path::PathBuf;
+use arto_types::Location;
 
 use dioxus::document;
 
@@ -18,7 +18,7 @@ use super::task::spawn_detached;
 /// On macOS this runs an `NSPrintOperation`, so the system dialog provides
 /// "Save as PDF" for PDF export. `file` names the print job, which becomes
 /// the default file name offered by "Save as PDF".
-pub fn print_window(file: Option<PathBuf>) {
+pub fn print_window(file: Option<Location>) {
     spawn_detached(async move {
         // Forcing the light theme for print (and restoring it afterwards)
         // only runs on macOS. There `run_print_dialog` awaits the print
@@ -64,7 +64,7 @@ pub fn print_window(file: Option<PathBuf>) {
 
 /// Run the print dialog and resolve once it has been closed.
 #[cfg(target_os = "macos")]
-async fn run_print_dialog(file: Option<PathBuf>) {
+async fn run_print_dialog(file: Option<Location>) {
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     macos::start_print_operation(file, tx);
     // Resolves when the dialog closes (delegate callback fires) or
@@ -73,7 +73,7 @@ async fn run_print_dialog(file: Option<PathBuf>) {
 }
 
 #[cfg(not(target_os = "macos"))]
-async fn run_print_dialog(_file: Option<PathBuf>) {
+async fn run_print_dialog(_file: Option<Location>) {
     if let Err(e) = dioxus::desktop::window().webview.print() {
         tracing::warn!("Failed to open print dialog: {e}");
     }
@@ -83,7 +83,8 @@ async fn run_print_dialog(_file: Option<PathBuf>) {
 mod macos {
     use std::cell::RefCell;
     use std::ffi::c_void;
-    use std::path::PathBuf;
+
+    use arto_types::Location;
 
     use dioxus_desktop::wry::WebViewExtMacOS;
     use objc2::rc::Retained;
@@ -151,7 +152,7 @@ mod macos {
     /// window (Safari-style sheet); `runOperation` is not supported. The
     /// `on_done` sender fires when the sheet closes; on failure paths it is
     /// dropped, which the receiver observes as an error.
-    pub(super) fn start_print_operation(file: Option<PathBuf>, on_done: oneshot::Sender<()>) {
+    pub(super) fn start_print_operation(file: Option<Location>, on_done: oneshot::Sender<()>) {
         let Some(mtm) = MainThreadMarker::new() else {
             tracing::warn!("Print operation must be started on the main thread");
             return;
@@ -195,8 +196,13 @@ mod macos {
 
             // The job title becomes the default file name for "Save as PDF"
             // (without it, every PDF would be suggested as "Arto.pdf").
-            if let Some(stem) = file.as_deref().and_then(|f| f.file_stem()) {
-                let title = NSString::from_str(&stem.to_string_lossy());
+            let stem = file.as_ref().and_then(|location| match location {
+                Location::Local(path) => path
+                    .file_stem()
+                    .map(|stem| stem.to_string_lossy().into_owned()),
+            });
+            if let Some(stem) = stem {
+                let title = NSString::from_str(&stem);
                 operation.setJobTitle(Some(&title));
             }
 

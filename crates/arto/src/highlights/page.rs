@@ -7,9 +7,9 @@
 //! kept so that a highlight follows its words through an edit. It also says
 //! which highlight the reader clicked, for its card to open (see [`super::card`]).
 
+use arto_types::Location;
 use dioxus::document;
 use dioxus::prelude::*;
-use std::path::{Path, PathBuf};
 use tokio::sync::broadcast::error::RecvError;
 
 use super::card::Rect;
@@ -21,8 +21,10 @@ use crate::utils::page_runtime::once_arto_has;
 
 /// How the page names the document it is asked to draw highlights on, and
 /// names it back in what it reports.
-pub(crate) fn doc_name(document: &Path) -> String {
-    document.to_string_lossy().into_owned()
+pub(crate) fn doc_name(document: &Location) -> String {
+    match document {
+        Location::Local(path) => path.to_string_lossy().into_owned(),
+    }
 }
 
 /// What the page says: that it is ready to draw highlights, what it found
@@ -49,7 +51,7 @@ enum FromPage {
 /// Guarded: the page's runtime arrives with the renderer bundle, which on a
 /// cold start can be behind the first document; it says when it is ready,
 /// and is handed them again then.
-pub fn show_js(document: &Path, highlights: &[Highlight], generation: Option<u64>) -> String {
+pub fn show_js(document: &Location, highlights: &[Highlight], generation: Option<u64>) -> String {
     let doc = serde_json::to_string(&doc_name(document)).unwrap_or_else(|_| "\"\"".into());
     let list = serde_json::to_string(highlights).unwrap_or_else(|_| "[]".into());
     let generation = generation.map_or_else(|| "null".to_string(), |g| g.to_string());
@@ -57,17 +59,17 @@ pub fn show_js(document: &Path, highlights: &[Highlight], generation: Option<u64
 }
 
 /// [`show_js`] for the render on screen, if it is `document`'s.
-fn shown_js(state: AppState, document: &Path, highlights: &[Highlight]) -> Option<String> {
+fn shown_js(state: AppState, document: &Location, highlights: &[Highlight]) -> Option<String> {
     let rendered = state.rendered_source.peek();
     let rendered = rendered
         .as_ref()
-        .filter(|rendered| rendered.path == document)?;
+        .filter(|rendered| rendered.location == *document)?;
     Some(show_js(document, highlights, Some(rendered.generation)))
 }
 
 /// Load the highlights on `document` into the window's state, forgetting
 /// where the page found the previous ones, and return them for the page.
-pub fn take_up(mut state: AppState, document: Option<&Path>) -> Vec<Highlight> {
+pub fn take_up(mut state: AppState, document: Option<&Location>) -> Vec<Highlight> {
     let highlights = document.map(load).unwrap_or_default();
     state.highlights.set(highlights.clone());
     state.highlight_places.set(Default::default());
@@ -75,8 +77,8 @@ pub fn take_up(mut state: AppState, document: Option<&Path>) -> Vec<Highlight> {
 }
 
 /// Listen to the page and to other windows for as long as the viewer shows
-/// `file`.
-pub fn use_page_highlights(file: ReadSignal<PathBuf>, mut state: AppState) {
+/// `location`.
+pub fn use_page_highlights(location: ReadSignal<Location>, mut state: AppState) {
     // What the page found, each time it draws them.
     use_future(move || async move {
         let mut eval = document::eval(&once_arto_has(
@@ -96,7 +98,7 @@ pub fn use_page_highlights(file: ReadSignal<PathBuf>, mut state: AppState) {
                 // page's runtime is there to draw its highlights, which were
                 // then handed to nothing: hand them over again.
                 FromPage::Ready => {
-                    let current = file.peek().clone();
+                    let current = location.peek().clone();
                     let js = shown_js(state, &current, &state.highlights.peek());
                     if let Some(js) = js {
                         let _ = document::eval(&js).await;
@@ -104,14 +106,14 @@ pub fn use_page_highlights(file: ReadSignal<PathBuf>, mut state: AppState) {
                     continue;
                 }
                 FromPage::Open { doc, id, rect } => {
-                    let current = file.peek().clone();
+                    let current = location.peek().clone();
                     if doc == doc_name(&current) {
                         super::card::open(state, current, id, rect);
                     }
                     continue;
                 }
             };
-            let current = file.peek().clone();
+            let current = location.peek().clone();
             // A report on a document the viewer has since left is about
             // highlights no longer in the state.
             if report.doc != doc_name(&current) {
@@ -142,7 +144,7 @@ pub fn use_page_highlights(file: ReadSignal<PathBuf>, mut state: AppState) {
                 Err(RecvError::Lagged(_)) => None,
                 Err(RecvError::Closed) => break,
             };
-            let current = file.peek().clone();
+            let current = location.peek().clone();
             if changed.is_some_and(|changed| !same_document(&changed, &current)) {
                 continue;
             }
@@ -194,7 +196,7 @@ mod tests {
         );
 
         let js = show_js(
-            Path::new("/a \"b\".md"),
+            &Location::from(std::path::Path::new("/a \"b\".md")),
             std::slice::from_ref(&highlight),
             Some(7),
         );

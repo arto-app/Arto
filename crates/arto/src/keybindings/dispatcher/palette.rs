@@ -34,10 +34,13 @@ pub fn activate_palette_row(mut state: AppState, index: usize) {
         .cloned();
     state.close_palette();
     match row {
-        Some(crate::components::palette::Row::Document(visit)) => state.open_file(&visit.path),
-        Some(crate::components::palette::Row::Starred(path)) => state.open_file(&path),
-        Some(crate::components::palette::Row::File(path)) => state.open_file(&path),
-        Some(crate::components::palette::Row::Place(path)) => state.add_root(&path),
+        Some(crate::components::palette::Row::Document(visit)) => state.open_file(visit.location),
+        Some(crate::components::palette::Row::Starred(location)) => state.open_file(location),
+        Some(crate::components::palette::Row::File(location)) => state.open_file(location),
+        Some(crate::components::palette::Row::Place(location)) => {
+            let Location::Local(path) = location;
+            state.add_root(&path)
+        }
         Some(crate::components::palette::Row::Command(action)) => dispatch_action(&action, state),
         None => {}
     }
