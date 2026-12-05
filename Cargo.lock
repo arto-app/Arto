@@ -289,6 +289,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "arto-driver-slite"
+version = "0.0.0"
+dependencies = [
+ "arto-driver",
+ "chrono",
+ "indoc",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "ureq",
+]
+
+[[package]]
 name = "arto-keybindings"
 version = "0.0.0"
 dependencies = [
