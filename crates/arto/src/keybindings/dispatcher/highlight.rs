@@ -35,7 +35,7 @@ pub(crate) fn highlight_selection(state: &AppState, color: HighlightColor, from_
     if state.rendered_source.peek().is_none() {
         return;
     }
-    let Some(file) = state.current_file() else {
+    let Some(file) = state.current_location() else {
         return;
     };
     let describe = if from_menu {
@@ -77,7 +77,7 @@ pub(super) fn highlight_with_note(state: &AppState) {
     if state.rendered_source.peek().is_none() {
         return;
     }
-    let Some(file) = state.current_file() else {
+    let Some(file) = state.current_location() else {
         return;
     };
     let state = *state;
@@ -114,7 +114,7 @@ pub(super) fn highlight_with_note(state: &AppState) {
 
 /// Take away the highlights the selection touches.
 pub(super) fn remove_highlights_at_selection(state: &AppState) {
-    let Some(file) = state.current_file() else {
+    let Some(file) = state.current_location() else {
         return;
     };
     spawn_detached(async move {

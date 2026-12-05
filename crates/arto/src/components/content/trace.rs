@@ -34,7 +34,7 @@ pub fn MarginTrace(count: usize, visible: bool) -> Element {
     let _ = revision();
     let _ = state.visits_revision.read();
 
-    let current = state.current_file();
+    let current = state.current_location();
     let rows: Vec<Visit> = {
         let visits = VISITS.read();
         // Documents, not days: the history keeps a row per day a document was
@@ -42,7 +42,7 @@ pub fn MarginTrace(count: usize, visible: bool) -> Element {
         // taking two of the five places it has.
         crate::visits::documents(&visits.items)
             // What is on screen is not a trace of where the reader has been.
-            .filter(|visit| current.as_deref() != Some(visit.path.as_path()))
+            .filter(|visit| current.as_ref() != Some(&visit.location))
             .take(count)
             .cloned()
             .collect()
@@ -63,14 +63,14 @@ pub fn MarginTrace(count: usize, visible: bool) -> Element {
 
             for visit in rows {
                 button {
-                    key: "{visit.path.display()}",
+                    key: "{visit.location}",
                     class: "margin-trace-row",
-                    title: "{visit.path.display()}",
+                    title: "{visit.location}",
                     onclick: {
-                        let path = visit.path.clone();
-                        move |_| state.open_file(&path)
+                        let location = visit.location.clone();
+                        move |_| state.open_file(location.clone())
                     },
-                    DocumentName { path: visit.path.clone() }
+                    DocumentName { location: visit.location.clone() }
                 }
             }
         }

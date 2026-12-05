@@ -1,11 +1,11 @@
 //! Opening a document, and the one errand that is not a document.
 
 use crate::state::AppState;
+use arto_types::Location;
 use dioxus::prelude::*;
-use std::path::{Path, PathBuf};
 
 impl AppState {
-    /// Read a file in this window, at the place it was left.
+    /// Read a document in this window, at the place it was left.
     ///
     /// Opening the document already on screen is not a move, so it does
     /// nothing beyond noting the visit: the window would otherwise gain a
@@ -15,27 +15,26 @@ impl AppState {
     /// to. Coming back to a long document at the top of it is being made to
     /// find your place again every time, and the history is already keeping
     /// the answer.
-    pub fn open_file(&mut self, file: impl AsRef<Path>) {
+    pub fn open_file(&mut self, location: impl Into<Location>) {
         // Folded here rather than at each store's own door, so that the
         // window and the lists beside it are all talking about the same
         // document. A path typed or dropped in the wrong case opens the right
         // file on a case-insensitive disk, and every list that asks "is this
         // the one on screen?" compares strings.
-        let file = crate::utils::paths::true_spelling(file.as_ref());
-        let file = file.as_path();
-        self.reveal_in_roots(file);
-        if self.current_file().as_deref() != Some(file) {
+        let location = crate::utils::paths::true_location(&location.into());
+        self.reveal_in_roots(&location);
+        if self.current_location().as_ref() != Some(&location) {
             self.keep_reading_position();
-            let resume = crate::visits::position(file).filter(|anchor| !anchor.is_top());
+            let resume = crate::visits::position(&location).filter(|anchor| !anchor.is_top());
             self.pending_scroll_anchor.set(resume);
-            self.update_document(|document| document.navigate_to(file));
+            self.update_document(|document| document.navigate_to(location.clone()));
         }
         // Recorded once the window is already showing it. Every window on the
         // history reads it against the document on screen — the trace leaves
         // out what is being read, the palette starts on the one before it —
         // so announcing the visit first would redraw them all around a
         // document that is not the current one yet.
-        self.record_visit(file);
+        self.record_visit(location);
     }
 
     /// Note a visit, and tell this window's own lists in the same breath.
@@ -45,8 +44,8 @@ impl AppState {
     /// in which this window is showing a document its own lists have not heard
     /// about. The signal closes that gap; the broadcast still carries it to
     /// the other windows.
-    pub fn record_visit(&mut self, file: impl AsRef<Path>) {
-        crate::visits::record_visit(file.as_ref());
+    pub fn record_visit(&mut self, location: impl Into<Location>) {
+        crate::visits::record_visit(location);
         *self.visits_revision.write() += 1;
     }
 
@@ -59,10 +58,10 @@ impl AppState {
     pub fn keep_reading_position(&mut self) {
         // Leaving is also what makes the version on screen the one read.
         self.keep_read_version(crate::baselines::Moment::Left);
-        let Some(file) = self.current_file() else {
+        let Some(location) = self.current_location() else {
             return;
         };
-        crate::visits::keep_position(&file, *self.current_scroll_anchor.read());
+        crate::visits::keep_position(&location, *self.current_scroll_anchor.read());
     }
 
     /// Follow a link inside the document being read.
@@ -71,12 +70,12 @@ impl AppState {
     /// document; it stays a separate name because the callers mean different
     /// things by it, and the scroll position it leaves behind is saved by
     /// the history rather than here.
-    pub fn navigate_to_file(&mut self, file: impl Into<PathBuf>) {
-        let file = file.into();
+    pub fn navigate_to_file(&mut self, location: impl Into<Location>) {
+        let location = location.into();
         self.keep_read_version(crate::baselines::Moment::Left);
-        self.reveal_in_roots(&file);
-        self.update_document(|document| document.navigate_to(file.clone()));
-        self.record_visit(&file);
+        self.reveal_in_roots(&location);
+        self.update_document(|document| document.navigate_to(location.clone()));
+        self.record_visit(location);
     }
 
     /// Open the preferences window, or focus it if it is already open.

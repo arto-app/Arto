@@ -22,8 +22,8 @@ mod file_ops;
 mod history;
 
 use crate::history::HistoryManager;
+use arto_types::Location;
 use rust_i18n::t;
-use std::path::{Path, PathBuf};
 
 /// What the window is showing.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -32,9 +32,9 @@ pub enum DocumentContent {
     #[default]
     None,
     /// A file from the filesystem.
-    File(PathBuf),
+    File(Location),
     /// A file that cannot be shown, and why.
-    FileError(PathBuf, Unreadable),
+    FileError(Location, Unreadable),
 }
 
 /// Why a file could not be shown, in the terms the reader can act on.
@@ -68,20 +68,22 @@ pub struct Document {
 }
 
 impl Document {
-    pub fn new(file: impl Into<PathBuf>) -> Self {
-        let file = file.into();
+    pub fn new(location: impl Into<Location>) -> Self {
+        let location = location.into();
         let mut history = HistoryManager::new();
-        history.push(file.clone());
+        history.push(location.clone());
         Self {
-            content: DocumentContent::File(file),
+            content: DocumentContent::File(location),
             history,
         }
     }
 
-    /// The file being read, if what is shown came from one.
-    pub fn file(&self) -> Option<&Path> {
+    /// Where the document being read is, if anything is shown.
+    pub fn location(&self) -> Option<&Location> {
         match &self.content {
-            DocumentContent::File(path) | DocumentContent::FileError(path, _) => Some(path),
+            DocumentContent::File(location) | DocumentContent::FileError(location, _) => {
+                Some(location)
+            }
             _ => None,
         }
     }
@@ -97,44 +99,44 @@ impl Document {
     /// The name to put in the header and the window title.
     pub fn display_name(&self) -> String {
         match &self.content {
-            DocumentContent::File(path) | DocumentContent::FileError(path, _) => path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
+            DocumentContent::File(location) | DocumentContent::FileError(location, _) => location
+                .name()
                 .unwrap_or_else(|| t!("app.document.unnamed").into_owned()),
             DocumentContent::None => t!("app.document.welcome").into_owned(),
         }
     }
 
-    /// Follow a link to another file, remembering where it came from.
-    pub fn navigate_to(&mut self, file: impl Into<PathBuf>) {
-        let file = file.into();
-        self.history.push(file.clone());
-        self.content = DocumentContent::File(file);
+    /// Follow a link to another document, remembering where it came from.
+    pub fn navigate_to(&mut self, location: impl Into<Location>) {
+        let location = location.into();
+        self.history.push(location.clone());
+        self.content = DocumentContent::File(location);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::{Path, PathBuf};
 
     #[test]
     fn a_fresh_window_holds_nothing() {
         let document = Document::default();
         assert_eq!(document.content, DocumentContent::None);
         assert!(document.is_empty());
-        assert_eq!(document.file(), None);
+        assert_eq!(document.location(), None);
         assert_eq!(document.display_name(), "Welcome");
     }
 
     #[test]
     fn a_file_is_its_own_first_history_entry() {
-        let path = PathBuf::from("/test/file.md");
-        let document = Document::new(path.clone());
+        let location = Location::from(PathBuf::from("/test/file.md"));
+        let document = Document::new(location.clone());
 
-        assert_eq!(document.content, DocumentContent::File(path.clone()));
-        assert_eq!(document.file(), Some(path.as_path()));
+        assert_eq!(document.content, DocumentContent::File(location.clone()));
+        assert_eq!(document.location(), Some(&location));
         assert!(!document.is_empty());
-        assert_eq!(document.history.current_path(), Some(path.as_path()));
+        assert_eq!(document.history.current_location(), Some(&location));
     }
 
     #[test]
@@ -157,29 +159,32 @@ mod tests {
 
     #[test]
     fn a_file_that_cannot_be_shown_is_still_a_file() {
-        let path = PathBuf::from("/path/to/binary.exe");
+        let location = Location::from(PathBuf::from("/path/to/binary.exe"));
         let document = Document {
-            content: DocumentContent::FileError(path.clone(), Unreadable::NotText),
+            content: DocumentContent::FileError(location.clone(), Unreadable::NotText),
             ..Default::default()
         };
         assert!(document.is_empty());
-        assert_eq!(document.file(), Some(path.as_path()));
+        assert_eq!(document.location(), Some(&location));
         assert_eq!(document.display_name(), "binary.exe");
     }
 
     #[test]
     fn the_name_is_the_file_name_whatever_is_in_it() {
-        assert_eq!(Document::new("/path/to/README").display_name(), "README");
         assert_eq!(
-            Document::new("/path/to/日本語ファイル.md").display_name(),
+            Document::new(Path::new("/path/to/README")).display_name(),
+            "README"
+        );
+        assert_eq!(
+            Document::new(Path::new("/path/to/日本語ファイル.md")).display_name(),
             "日本語ファイル.md"
         );
         assert_eq!(
-            Document::new("/path/to/notes_📝.md").display_name(),
+            Document::new(Path::new("/path/to/notes_📝.md")).display_name(),
             "notes_📝.md"
         );
         assert_eq!(
-            Document::new("/path/to/.hidden.md").display_name(),
+            Document::new(Path::new("/path/to/.hidden.md")).display_name(),
             ".hidden.md"
         );
     }
@@ -187,7 +192,7 @@ mod tests {
     #[test]
     fn a_path_with_no_name_is_unnamed() {
         let document = Document {
-            content: DocumentContent::File(PathBuf::from("/")),
+            content: DocumentContent::File(PathBuf::from("/").into()),
             ..Default::default()
         };
         assert_eq!(document.display_name(), "Unnamed");
@@ -195,12 +200,12 @@ mod tests {
 
     #[test]
     fn following_a_link_records_where_it_came_from() {
-        let mut document = Document::new("/test/first.md");
-        document.navigate_to("/test/second.md");
+        let mut document = Document::new(Path::new("/test/first.md"));
+        document.navigate_to(Path::new("/test/second.md"));
 
         assert_eq!(
             document.content,
-            DocumentContent::File(PathBuf::from("/test/second.md"))
+            DocumentContent::File(PathBuf::from("/test/second.md").into())
         );
         assert!(document.history.can_go_back());
     }

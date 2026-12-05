@@ -1,6 +1,7 @@
-//! The file a link to another Markdown document names, as written in the
+//! The document a link to another Markdown document names, as written in the
 //! source (`./other.md#section`). Opening it is `document_link`'s.
 
+use arto_types::Location;
 use std::path::{Path, PathBuf};
 
 /// Split a link as written in the document into its path and fragment.
@@ -22,15 +23,19 @@ pub fn split_link_fragment(link: &str) -> (&str, Option<String>) {
     }
 }
 
-/// The file a link's `path` (its fragment already split off) names, read
-/// relative to the directory of `current_file`, canonicalized; `None` when
-/// there is no such file.
-pub fn resolve_document_link(current_file: &Path, path: &str) -> Option<PathBuf> {
-    let base_dir = current_file
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
-    resolve_link_path(&base_dir, path)
+/// The document a link's `path` (its fragment already split off) names, read
+/// relative to `current`: for a file, relative to its directory and
+/// canonicalized; `None` when there is no such file.
+pub fn resolve_document_link(current: &Location, path: &str) -> Option<Location> {
+    match current {
+        Location::Local(current_file) => {
+            let base_dir = current_file
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from("."));
+            resolve_link_path(&base_dir, path).map(Location::Local)
+        }
+    }
 }
 
 /// The file a link's path opens from `base_dir`, canonicalized, or `None`
@@ -82,13 +87,15 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         std::fs::create_dir(dir.path().join("sub")).unwrap();
         std::fs::write(dir.path().join("other.md"), "").unwrap();
-        let current = dir.path().join("sub").join("doc.md");
+        let current = Location::from(dir.path().join("sub").join("doc.md"));
 
         let resolved = resolve_document_link(&current, "../other.md");
 
         assert_eq!(
             resolved,
-            Some(dir.path().join("other.md").canonicalize().unwrap())
+            Some(Location::from(
+                dir.path().join("other.md").canonicalize().unwrap()
+            ))
         );
         assert_eq!(resolve_document_link(&current, "missing.md"), None);
     }
@@ -99,10 +106,15 @@ mod tests {
         let target = dir.path().join("other.md");
         std::fs::write(&target, "").unwrap();
 
-        let resolved =
-            resolve_document_link(Path::new("/elsewhere/doc.md"), target.to_str().unwrap());
+        let resolved = resolve_document_link(
+            &Location::from(Path::new("/elsewhere/doc.md")),
+            target.to_str().unwrap(),
+        );
 
-        assert_eq!(resolved, Some(target.canonicalize().unwrap()));
+        assert_eq!(
+            resolved,
+            Some(Location::from(target.canonicalize().unwrap()))
+        );
     }
 
     #[test]

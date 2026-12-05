@@ -8,6 +8,7 @@ mod search_handler;
 mod trace;
 mod welcome_view;
 
+use arto_types::Location;
 use dioxus::prelude::*;
 use rust_i18n::t;
 
@@ -86,10 +87,11 @@ pub fn Content() -> Element {
                 style: "{zoom_style}",
 
                 match content() {
-                    DocumentContent::File(file) => {
-                        rsx! { FileViewer { file } }
+                    DocumentContent::File(location) => {
+                        rsx! { FileViewer { location } }
                     },
-                    DocumentContent::FileError(file, error) => {
+                    DocumentContent::FileError(location, error) => {
+                        let Location::Local(file) = location;
                         let filename = file
                             .file_name()
                             .and_then(|n| n.to_str())

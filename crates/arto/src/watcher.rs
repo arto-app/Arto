@@ -277,9 +277,12 @@ impl<T> Drop for Watch<T> {
 }
 
 /// Listen to what `path` names for as long as the calling component shows it.
-pub fn use_watch<T: 'static>(
-    path: ReadSignal<PathBuf>,
-    watch: impl Fn(PathBuf) -> WatcherResult<Watch<T>> + 'static,
+///
+/// `path` is whatever the component names it by; `watch` turns it into the
+/// watch on disk.
+pub fn use_watch<P: Clone + std::fmt::Debug + 'static, T: 'static>(
+    path: ReadSignal<P>,
+    watch: impl Fn(P) -> WatcherResult<Watch<T>> + 'static,
     on_change: impl FnMut(T) + Clone + 'static,
 ) {
     let mut listening = use_hook(|| CopyValue::new(None::<Task>));

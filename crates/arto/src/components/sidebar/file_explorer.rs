@@ -4,6 +4,8 @@ use std::cmp::Ordering;
 use std::fs;
 use std::path::PathBuf;
 
+use arto_types::Location;
+
 use super::context_menu::{open_row_context_menu, SidebarItemKind, SidebarRowRole};
 use crate::components::icon::{Icon, IconName};
 use crate::components::reorder::{drop_class, drop_side, DragRow};
@@ -147,13 +149,13 @@ pub fn FileExplorer() -> Element {
 ///
 /// Both halves matter: a cursor left behind in a face nobody is looking at
 /// would mark a row the keyboard cannot move.
-fn panel_cursor_on(state: &AppState, group: Group, path: &std::path::Path) -> bool {
+fn panel_cursor_on(state: &AppState, group: Group, row: &Location) -> bool {
     *state.focused_panel.read() == FocusedPanel::Panel
         && state
             .panel_cursor
             .read()
             .as_ref()
-            .is_some_and(|(at_group, at)| *at_group == group && at == path)
+            .is_some_and(|(at_group, at)| *at_group == group && at == row)
 }
 
 /// One labelled group of roots — the places, or this window's temporaries.
@@ -217,7 +219,11 @@ fn RootGroup(
                     if let (Some((from, moved)), Some((to, target))) =
                         (dragging.take(), drop_target.take())
                     {
-                        crate::bookmarks::move_bookmark(&moved, &target, from < to);
+                        crate::bookmarks::move_bookmark(
+                            &Location::from(moved),
+                            &Location::from(target),
+                            from < to,
+                        );
                     }
                 },
             }
@@ -258,7 +264,8 @@ fn RootSubtree(
         .and_then(|n| n.to_str())
         .map(str::to_string)
         .unwrap_or_else(|| root.display().to_string());
-    let is_expanded = state.sidebar.read().is_expanded(group, &root, &root);
+    let row = Location::from(&root);
+    let is_expanded = state.sidebar.read().is_expanded(group, &row, &row);
     let subtree_root = root.clone();
 
     rsx! {
@@ -267,7 +274,7 @@ fn RootSubtree(
         // differs only in where it starts, which is what makes it a root.
         div {
             class: "left-sidebar-tree-node-content left-sidebar-root",
-            class: if panel_cursor_on(&state, group, &root) { "keyboard-focused" },
+            class: if panel_cursor_on(&state, group, &row) { "keyboard-focused" },
             class: if is_dragging { "dragging" },
             class: "{drop_class(drop_side)}",
             draggable: reorderable,
@@ -304,19 +311,19 @@ fn RootSubtree(
             // where the other rare things live rather than as a cross drawn on
             // every root for the life of the window.
             oncontextmenu: {
-                let root = root.clone();
+                let row = row.clone();
                 move |evt: Event<MouseData>| {
                     let role = if group == Group::Bookmark {
                         SidebarRowRole::PlaceRoot
                     } else {
                         SidebarRowRole::CurrentRoot
                     };
-                    open_row_context_menu(state, &root, SidebarItemKind::Directory, role, &evt);
+                    open_row_context_menu(state, &row, SidebarItemKind::Directory, role, &evt);
                 }
             },
             onclick: {
-                let root = root.clone();
-                move |_| state.toggle_directory_expansion(group, &root, &root)
+                let row = row.clone();
+                move |_| state.toggle_directory_expansion(group, &row, &row)
             },
 
             span {
@@ -326,10 +333,10 @@ fn RootSubtree(
                     "left-sidebar-tree-chevron-wrapper"
                 },
                 onclick: {
-                    let root = root.clone();
+                    let row = row.clone();
                     move |evt: Event<MouseData>| {
                         evt.stop_propagation();
-                        state.toggle_directory_expansion(group, &root, &root);
+                        state.toggle_directory_expansion(group, &row, &row);
                     }
                 },
                 Icon {
@@ -366,7 +373,7 @@ fn RootSubtree(
             // window is in, so there is nowhere for it to be moved to, and it
             // is not on a list to be taken off.
             RowActions {
-                path: root.clone(),
+                location: row.clone(),
                 rootable: group == Group::Bookmark,
                 root: true,
                 place: group == Group::Bookmark,
@@ -463,7 +470,9 @@ fn FileTreeNode(
 ) -> Element {
     let mut state = use_context::<AppState>();
 
-    let is_expanded = state.sidebar.read().is_expanded(group, &root, &path);
+    let root_row = Location::from(&root);
+    let row = Location::from(&path);
+    let is_expanded = state.sidebar.read().is_expanded(group, &root_row, &row);
     let show_all_files = state.sidebar.read().show_all_files;
 
     let name = path
@@ -479,9 +488,9 @@ fn FileTreeNode(
         return rsx! {};
     }
 
-    let is_active = state.current_file().as_deref() == Some(path.as_path());
+    let is_active = state.current_location().as_ref() == Some(&row);
 
-    let is_keyboard_focused = panel_cursor_on(&state, group, &path);
+    let is_keyboard_focused = panel_cursor_on(&state, group, &row);
 
     // How deep the row sits, not how far in it is drawn: the step is the
     // stylesheet's to choose.
@@ -493,14 +502,14 @@ fn FileTreeNode(
     // the menu lives outside this `refresh_counter`-keyed subtree, a watcher
     // remount can no longer unmount an open menu.
     let handle_context_menu = {
-        let path = path.clone();
+        let row = row.clone();
         move |evt: Event<MouseData>| {
             let kind = if is_dir {
                 SidebarItemKind::Directory
             } else {
                 SidebarItemKind::File
             };
-            open_row_context_menu(state, &path, kind, SidebarRowRole::Entry, &evt);
+            open_row_context_menu(state, &row, kind, SidebarRowRole::Entry, &evt);
         }
     };
 
@@ -520,14 +529,14 @@ fn FileTreeNode(
                 style: "{indent_style}",
                 oncontextmenu: handle_context_menu,
                 onclick: {
-                    let root = root.clone();
-                    let path = path.clone();
+                    let root_row = root_row.clone();
+                    let row = row.clone();
                     move |_| {
                         // Click anywhere on the row: open file (files) or toggle expansion (directories)
                         if is_dir {
-                            state.toggle_directory_expansion(group, &root, &path);
+                            state.toggle_directory_expansion(group, &root_row, &row);
                         } else {
-                            state.open_from_panel(&path);
+                            state.open_from_panel(row.clone());
                         }
                     }
                 },
@@ -542,11 +551,11 @@ fn FileTreeNode(
                             "left-sidebar-tree-chevron-wrapper"
                         },
                         onclick: {
-                            let root = root.clone();
-                            let path = path.clone();
+                            let root_row = root_row.clone();
+                            let row = row.clone();
                             move |evt| {
                                 evt.stop_propagation();
-                                state.toggle_directory_expansion(group, &root, &path);
+                                state.toggle_directory_expansion(group, &root_row, &row);
                             }
                         },
                         Icon {
@@ -560,11 +569,11 @@ fn FileTreeNode(
                     span {
                         class: "left-sidebar-tree-dir-link",
                         onclick: {
-                            let root = root.clone();
-                            let path = path.clone();
+                            let root_row = root_row.clone();
+                            let row = row.clone();
                             move |evt| {
                                 evt.stop_propagation();
-                                state.toggle_directory_expansion(group, &root, &path);
+                                state.toggle_directory_expansion(group, &root_row, &row);
                             }
                         },
                         Icon {
@@ -583,10 +592,10 @@ fn FileTreeNode(
                     span {
                         class: "left-sidebar-tree-file-link",
                         onclick: {
-                            let path = path.clone();
+                            let row = row.clone();
                             move |evt| {
                                 evt.stop_propagation();
-                                state.open_from_panel(&path);
+                                state.open_from_panel(row.clone());
                             }
                         },
                         Icon {
@@ -606,7 +615,7 @@ fn FileTreeNode(
                 // every other row that offers a document. A tree row is not
                 // history, so there is nothing here to forget — and a folder
                 // has one thing a document does not: it can be stood in.
-                RowActions { path: path.clone(), rootable: is_dir }
+                RowActions { location: row.clone(), rootable: is_dir }
             }
 
             // Expanded directory children

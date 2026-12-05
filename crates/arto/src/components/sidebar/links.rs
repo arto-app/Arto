@@ -7,9 +7,9 @@
 //! without taking its place. The search itself is [`crate::backlinks`]'s;
 //! this is only what it found, drawn as the panel draws every other list.
 
+use arto_types::Location;
 use dioxus::prelude::*;
 use rust_i18n::t;
-use std::path::PathBuf;
 
 use crate::backlinks::{ResolvedLink, Source, BACKLINKS_CHANGED};
 use crate::components::document_name::DocumentName;
@@ -71,7 +71,7 @@ pub fn LinksFace() -> Element {
         None
     };
     let empty = match (&scope, &found) {
-        (None, _) if state.current_file().is_none() => {
+        (None, _) if state.current_location().is_none() => {
             Some(t!("sidebar.links.open_document").to_string())
         }
         (None, _) => Some(t!("sidebar.links.open_folder").to_string()),
@@ -105,7 +105,7 @@ pub fn LinksFace() -> Element {
                             source: source.clone(),
                             is_keyboard_focused: cursor
                                 .as_ref()
-                                .is_some_and(|(_, at)| *at == source.path),
+                                .is_some_and(|(_, at)| *at == Location::from(&source.path)),
                         }
                     }
                     if found.partial {
@@ -124,7 +124,7 @@ pub fn LinksFace() -> Element {
 #[component]
 fn SourceRow(source: Source, is_keyboard_focused: bool) -> Element {
     let mut state = use_context::<AppState>();
-    let path = source.path.clone();
+    let location = Location::from(&source.path);
     let first_line = source.first_line();
 
     rsx! {
@@ -132,18 +132,18 @@ fn SourceRow(source: Source, is_keyboard_focused: bool) -> Element {
             class: "left-sidebar-tree-node-content left-sidebar-links-row",
             class: if is_keyboard_focused { "keyboard-focused" },
             onclick: {
-                let path = path.clone();
+                let location = location.clone();
                 move |_| match first_line {
-                    Some(line) => state.open_from_panel_at(&path, line),
-                    None => state.open_from_panel(&path),
+                    Some(line) => state.open_from_panel_at(location.clone(), line),
+                    None => state.open_from_panel(location.clone()),
                 }
             },
             oncontextmenu: {
-                let path = path.clone();
+                let location = location.clone();
                 move |evt: Event<MouseData>| {
                     open_row_context_menu(
                         state,
-                        &path,
+                        &location,
                         SidebarItemKind::File,
                         SidebarRowRole::Entry,
                         &evt,
@@ -153,14 +153,14 @@ fn SourceRow(source: Source, is_keyboard_focused: bool) -> Element {
             Icon { name: IconName::File, size: 16, class: "left-sidebar-tree-icon" }
             span {
                 class: "left-sidebar-tree-label",
-                DocumentName { path: path.clone() }
+                DocumentName { location: location.clone() }
             }
-            RowActions { path: path.clone() }
+            RowActions { location: location.clone() }
         }
         for link in source.links.iter() {
             LinkExcerpt {
                 key: "{link.line}",
-                path: path.clone(),
+                location: location.clone(),
                 link: link.clone(),
             }
         }
@@ -170,7 +170,7 @@ fn SourceRow(source: Source, is_keyboard_focused: bool) -> Element {
 /// The line a link was written on, with the link picked out; opens the
 /// source there.
 #[component]
-fn LinkExcerpt(path: PathBuf, link: ResolvedLink) -> Element {
+fn LinkExcerpt(location: Location, link: ResolvedLink) -> Element {
     let mut state = use_context::<AppState>();
     let (before, marked, after) = link.excerpt.parts();
     let line = link.line;
@@ -179,7 +179,7 @@ fn LinkExcerpt(path: PathBuf, link: ResolvedLink) -> Element {
         div {
             class: "left-sidebar-links-excerpt",
             title: t!("sidebar.links.line", line = line).to_string(),
-            onclick: move |_| state.open_from_panel_at(&path, line),
+            onclick: move |_| state.open_from_panel_at(location.clone(), line),
             "{before}"
             mark { "{marked}" }
             "{after}"

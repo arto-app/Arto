@@ -1,3 +1,4 @@
+use arto_types::Location;
 use dioxus::document;
 use dioxus::prelude::*;
 
@@ -232,9 +233,9 @@ pub(crate) fn show_action_feedback(message: &str) {
     });
 }
 
-fn get_current_file(state: &AppState) -> Option<std::path::PathBuf> {
+fn get_current_location(state: &AppState) -> Option<arto_types::Location> {
     match &state.document.read().content {
-        crate::state::DocumentContent::File(path) => Some(path.clone()),
+        crate::state::DocumentContent::File(location) => Some(location.clone()),
         _ => None,
     }
 }

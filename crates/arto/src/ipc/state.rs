@@ -166,7 +166,13 @@ fn describe_window(key: WindowKey, state: &AppState) -> WindowState {
     let anchor = *state.current_scroll_anchor.read();
     WindowState {
         window: key,
-        document: state.document.read().file().map(|path| path.to_path_buf()),
+        document: state
+            .document
+            .read()
+            .location()
+            .map(|location| match location {
+                arto_types::Location::Local(path) => path.clone(),
+            }),
         theme: *state.current_theme.read(),
         scroll: ScrollPosition {
             line: anchor.line,

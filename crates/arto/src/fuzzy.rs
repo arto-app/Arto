@@ -32,6 +32,7 @@
 //! scores a candidate in about a microsecond — the palette's whole list is
 //! rescored on each keystroke and the keystroke does not wait for it.
 
+use arto_types::Location;
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use std::cell::RefCell;
@@ -227,6 +228,14 @@ impl Query {
             score: score + named,
             length: whole.chars().count(),
         })
+    }
+
+    /// [`Self::rank_path`] for a document wherever it is: a file is ranked
+    /// by its path.
+    pub fn rank_location(&self, location: &Location) -> Option<Rank> {
+        match location {
+            Location::Local(path) => self.rank_path(path),
+        }
     }
 
     /// `text`, split into the runs the query marked and the runs it did not.
