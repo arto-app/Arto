@@ -22,7 +22,7 @@ const CONTENT_LENGTH: &str = "content-length";
 /// A local socket carrying a request to open a file has no business naming
 /// megabytes, and a length read off the wire is otherwise an invitation to
 /// allocate whatever a confused — or hostile — writer asks for.
-const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 
 /// Refuse a header block longer than this, counting every line of it.
 ///
