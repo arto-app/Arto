@@ -461,6 +461,8 @@ fn runner(lens: &Lens, source: &RenderedSource) -> Runner {
         invocation: Arc::new(agent::invocation(lens)),
         cwd: match &source.location {
             Location::Local(path) => path.parent().map(Into::into),
+            // A mounted document is in no folder; its lens runs without one.
+            Location::Remote(_) => None,
         },
         timeout: Duration::from_secs(lens.timeout_seconds),
         concurrency: lens.concurrency,
@@ -528,9 +530,11 @@ impl Run<'_> {
 }
 
 fn render(markdown: &str, document: &Location) -> Result<String, String> {
-    let Location::Local(path) = document;
-    markdown::render_detached(markdown, path)
-        .map_err(|error| t!("lenses.errors.render", reason = error).into_owned())
+    match document {
+        Location::Local(path) => markdown::render_detached(markdown, path),
+        Location::Remote(_) => markdown::render_mounted_detached(markdown),
+    }
+    .map_err(|error| t!("lenses.errors.render", reason = error).into_owned())
 }
 
 /// The place in a record for an answer about the whole document.

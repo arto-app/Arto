@@ -170,8 +170,11 @@ fn describe_window(key: WindowKey, state: &AppState) -> WindowState {
             .document
             .read()
             .location()
-            .map(|location| match location {
-                arto_types::Location::Local(path) => path.clone(),
+            // The protocol names a document by its path; a mounted one has
+            // none to report.
+            .and_then(|location| match location {
+                arto_types::Location::Local(path) => Some(path.clone()),
+                arto_types::Location::Remote(_) => None,
             }),
         theme: *state.current_theme.read(),
         scroll: ScrollPosition {

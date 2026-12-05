@@ -157,13 +157,21 @@ pub fn SidebarContextMenu(
     on_toggle_bookmark: EventHandler<()>,
     on_copy_path: EventHandler<()>,
     on_reveal_in_finder: EventHandler<()>,
+    on_copy_url: EventHandler<()>,
+    on_open_url: EventHandler<()>,
     on_reload: EventHandler<()>,
 ) -> Element {
     let shortcut = |action| shortcut_hint_for_context_action(KeyContext::Sidebar, action);
 
     let is_file = kind == SidebarItemKind::File;
     let is_bookmarked = BOOKMARKS.read().contains(&location);
-    let Location::Local(path) = &location;
+    // What only a file has — a folder above it, a path, a place in the
+    // Finder — is offered for a file only.
+    let path = crate::utils::paths::local_path(&location);
+    // A mounted folder is not somewhere to stand, nor a place to keep: only
+    // its documents can be read or starred.
+    let offers_document_actions = path.is_some() || is_file;
+    let url = crate::mounts::url(&location);
 
     // Dynamic labels based on item kind
     let open_label = if is_file {
@@ -195,7 +203,7 @@ pub fn SidebarContextMenu(
             // what it is missing is the way out of the top of it. The folder
             // above a root is the only one the tree does not already draw.
             if role.is_root() {
-                if folder_above(path, role).is_some() {
+                if path.and_then(|path| folder_above(path, role)).is_some() {
                     ContextMenuItem {
                         label: if role == SidebarRowRole::PlaceRoot {
                             t!("sidebar.context_menu.move_place_up").to_string()
@@ -211,7 +219,7 @@ pub fn SidebarContextMenu(
                         on_click: move |_| on_go_to_parent.call(()),
                     }
                 }
-            } else {
+            } else if offers_document_actions {
                 ContextMenuItem {
                     label: open_label,
                     icon: Some(if is_file { IconName::File } else { IconName::FolderOpen }),
@@ -221,7 +229,7 @@ pub fn SidebarContextMenu(
 
             // Rooting the tree at the folder it is already rooted at is no
             // offer, so the window's own folder is the one row without it.
-            if !is_file && role != SidebarRowRole::CurrentRoot {
+            if !is_file && role != SidebarRowRole::CurrentRoot && path.is_some() {
                 ContextMenuItem {
                     label: t!("sidebar.context_menu.change_root").to_string(),
                     shortcut: shortcut("cursor.enter"),
@@ -230,17 +238,20 @@ pub fn SidebarContextMenu(
                 }
             }
 
-            ContextMenuItem {
-                label: t!("sidebar.context_menu.open_in_new_window").to_string(),
-                icon: Some(IconName::AppWindow),
-                on_click: move |_| on_open_in_new_window.call(()),
-            }
+            if offers_document_actions {
+                ContextMenuItem {
+                    label: t!("sidebar.context_menu.open_in_new_window").to_string(),
+                    icon: Some(IconName::AppWindow),
+                    on_click: move |_| on_open_in_new_window.call(()),
+                }
 
-            ContextMenuSeparator {}
+                ContextMenuSeparator {}
+            }
 
             // A folder that is kept is one of the places; a document that is
             // kept is one of the stars. One list, two names, and the row says
             // which of them it is about.
+            if offers_document_actions {
             ContextMenuItem {
                 label: bookmark_label,
                 icon: Some(if is_file {
@@ -252,7 +263,9 @@ pub fn SidebarContextMenu(
             }
 
             ContextMenuSeparator {}
+            }
 
+            if path.is_some() {
             ContextMenuItem {
                 label: copy_path_label,
                 shortcut: shortcut("clipboard.copy_file_path"),
@@ -268,6 +281,24 @@ pub fn SidebarContextMenu(
             }
 
             ContextMenuSeparator {}
+            }
+
+            // Where the source itself shows it, when its driver said.
+            if url.is_some() {
+                ContextMenuItem {
+                    label: t!("sidebar.context_menu.open_in_browser").to_string(),
+                    icon: Some(IconName::ExternalLink),
+                    on_click: move |_| on_open_url.call(()),
+                }
+
+                ContextMenuItem {
+                    label: t!("sidebar.context_menu.copy_source_url").to_string(),
+                    icon: Some(IconName::Link),
+                    on_click: move |_| on_copy_url.call(()),
+                }
+
+                ContextMenuSeparator {}
+            }
 
             ContextMenuItem {
                 label: t!("sidebar.context_menu.reload").to_string(),
@@ -300,18 +331,20 @@ pub fn SidebarContextMenuHost() -> Element {
     };
 
     let location = data.location.clone();
-    let Location::Local(path) = location.clone();
     let is_dir = data.kind.is_dir();
     let role = data.role;
 
     // The snapshotted target may have been deleted or renamed while the menu
     // stayed open; an action that reads the filesystem closes as a no-op
     // rather than acting on a stale path.
-    let handle_open = guarded(state, path.clone(), move |mut state, path| {
-        if is_dir {
-            state.add_root(path);
-        } else {
-            state.open_from_panel(path);
+    let handle_open = guarded(state, location.clone(), move |mut state, location| {
+        match (location, is_dir) {
+            (Location::Local(path), true) => state.add_root(path),
+            (Location::Local(_), false) | (Location::Remote(_), false) => {
+                state.open_from_panel(location.clone())
+            }
+            // A mounted folder opens in the tree, not as a root.
+            (Location::Remote(_), true) => {}
         }
     });
 
@@ -320,24 +353,30 @@ pub fn SidebarContextMenuHost() -> Element {
     // root that has to be got out of. The same arrow on the row itself has
     // never asked either.
     let handle_go_to_parent = {
-        let path = path.clone();
+        let location = location.clone();
         move |_| {
-            state.move_root_up(&path, role == SidebarRowRole::PlaceRoot);
+            if let Some(path) = crate::utils::paths::local_path(&location) {
+                state.move_root_up(path, role == SidebarRowRole::PlaceRoot);
+            }
             state.close_sidebar_context_menu();
         }
     };
 
-    let handle_change_root_directory =
-        guarded(state, path.clone(), |mut state, path| state.add_root(path));
+    let handle_change_root_directory = guarded_file(state, location.clone(), |mut state, path| {
+        state.add_root(path)
+    });
 
-    let handle_open_in_new_window = guarded(state, path.clone(), move |_, path| {
-        let (document, directory) = if is_dir {
-            (crate::state::Document::default(), Some(path.to_path_buf()))
-        } else {
-            (
+    let handle_open_in_new_window = guarded(state, location.clone(), move |_, location| {
+        let (document, directory) = match (location, is_dir) {
+            (Location::Local(path), true) => {
+                (crate::state::Document::default(), Some(path.to_path_buf()))
+            }
+            (Location::Local(path), false) => (
                 crate::state::Document::new(path),
                 path.parent().map(|p| p.to_path_buf()),
-            )
+            ),
+            (Location::Remote(_), false) => (crate::state::Document::new(location.clone()), None),
+            (Location::Remote(_), true) => return,
         };
         let params = crate::window::main::CreateMainWindowConfigParams {
             directory,
@@ -347,20 +386,54 @@ pub fn SidebarContextMenuHost() -> Element {
     });
 
     let handle_copy_path = {
-        let path = path.clone();
+        let location = location.clone();
         move |_| {
-            crate::utils::clipboard::copy_text(path.to_string_lossy());
+            if let Some(path) = crate::utils::paths::local_path(&location) {
+                crate::utils::clipboard::copy_text(path.to_string_lossy());
+            }
             state.close_sidebar_context_menu();
         }
     };
 
-    let handle_reveal_in_finder = guarded(state, path.clone(), |_, path| {
+    let handle_reveal_in_finder = guarded_file(state, location.clone(), |_, path| {
         file_operations::reveal_in_finder(path)
     });
 
-    let handle_reload = move |_| {
-        state.bump_sidebar_refresh();
-        state.close_sidebar_context_menu();
+    let handle_copy_url = {
+        let location = location.clone();
+        move |_| {
+            if let Some(url) = crate::mounts::url(&location) {
+                crate::utils::clipboard::copy_text(url);
+            }
+            state.close_sidebar_context_menu();
+        }
+    };
+
+    let handle_open_url = {
+        let location = location.clone();
+        move |_| {
+            if let Some(url) = crate::mounts::url(&location) {
+                if let Err(error) = open::that_detached(&url) {
+                    tracing::warn!(%url, %error, "Failed to open the source's page");
+                }
+            }
+            state.close_sidebar_context_menu();
+        }
+    };
+
+    let handle_reload = {
+        let location = location.clone();
+        move |_| {
+            match &location {
+                Location::Local(_) => {}
+                // Redrawing alone would answer from what was kept, and a
+                // driver that never says what changed would never show the
+                // new pages.
+                Location::Remote(remote) => crate::mounts::MOUNTS.forget_listings(&remote.mount),
+            }
+            state.bump_sidebar_refresh();
+            state.close_sidebar_context_menu();
+        }
     };
 
     let handle_toggle_bookmark = {
@@ -385,24 +458,44 @@ pub fn SidebarContextMenuHost() -> Element {
             on_toggle_bookmark: handle_toggle_bookmark,
             on_copy_path: handle_copy_path,
             on_reveal_in_finder: handle_reveal_in_finder,
+            on_copy_url: handle_copy_url,
+            on_open_url: handle_open_url,
             on_reload: handle_reload,
         }
     }
 }
 
-/// A menu action on `path` that runs only while `path` still exists, and
-/// closes the menu either way.
+/// A menu action on `location` that runs only while it is still there, and
+/// closes the menu either way. A mounted document is not looked for: that
+/// would mean asking its driver.
 fn guarded(
     mut state: AppState,
-    path: PathBuf,
-    action: impl Fn(AppState, &Path) + 'static,
+    location: Location,
+    action: impl Fn(AppState, &Location) + 'static,
 ) -> impl FnMut(()) + 'static {
     move |_| {
-        if context_action_should_proceed(&path) {
-            action(state, &path);
+        let proceed = match &location {
+            Location::Local(path) => context_action_should_proceed(path),
+            Location::Remote(_) => true,
+        };
+        if proceed {
+            action(state, &location);
         }
         state.close_sidebar_context_menu();
     }
+}
+
+/// [`guarded`], for an action only a file has.
+fn guarded_file(
+    state: AppState,
+    location: Location,
+    action: impl Fn(AppState, &Path) + 'static,
+) -> impl FnMut(()) + 'static {
+    guarded(state, location, move |state, location| {
+        if let Some(path) = crate::utils::paths::local_path(location) {
+            action(state, path);
+        }
+    })
 }
 
 #[cfg(test)]

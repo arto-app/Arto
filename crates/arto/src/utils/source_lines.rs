@@ -30,7 +30,19 @@ pub fn extract_source_lines(file: impl AsRef<Path>, start: u32, end: u32) -> Opt
     if start == 0 || end < start {
         return None;
     }
-    let reader = BufReader::new(File::open(file.as_ref()).ok()?);
+    lines_in(BufReader::new(File::open(file.as_ref()).ok()?), start, end)
+}
+
+/// [`extract_source_lines`] out of a source already in memory: a document a
+/// driver brought, which is no file to read again.
+pub fn extract_text_lines(text: &str, start: u32, end: u32) -> Option<String> {
+    if start == 0 || end < start {
+        return None;
+    }
+    lines_in(text.as_bytes(), start, end)
+}
+
+fn lines_in(reader: impl BufRead, start: u32, end: u32) -> Option<String> {
     let mut result = Vec::new();
     for (idx, line) in reader.lines().enumerate() {
         let line_num = (idx as u32) + 1;

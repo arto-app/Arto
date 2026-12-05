@@ -339,7 +339,12 @@ pub static BACKLINKS_CHANGED: LazyLock<broadcast::Sender<()>> =
 /// [`None`] until the first search for that pair finishes. It never blocks
 /// and never reads the disk.
 pub fn lookup(root: &Path, target: &Location) -> Option<Arc<Backlinks>> {
-    let Location::Local(target) = target;
+    // Only a file's links are searched for: a mounted source is read a
+    // document at a time, and has no folder to look through.
+    let target = match target {
+        Location::Local(path) => path,
+        Location::Remote(_) => return None,
+    };
     INDEX
         .read()
         .searches
@@ -355,7 +360,10 @@ pub fn lookup(root: &Path, target: &Location) -> Option<Arc<Backlinks>> {
 /// itself on [`crate::files::FILES_CHANGED`], and asking again then is what
 /// starts the search.
 pub fn ensure(root: &Path, target: &Location, options: &RenderOptions) {
-    let Location::Local(target) = target;
+    let target = match target {
+        Location::Local(path) => path,
+        Location::Remote(_) => return,
+    };
     crate::files::ensure(root, false);
     let Some(listing) = crate::files::listing(root, false) else {
         return;

@@ -87,8 +87,10 @@ impl DockItem {
 /// their rows either.
 fn recent_documents(visits: &[Visit], limit: usize) -> Vec<PathBuf> {
     documents(visits)
-        .map(|visit| match &visit.location {
-            Location::Local(path) => path.clone(),
+        // The Dock opens files; a mounted document is not one.
+        .filter_map(|visit| match &visit.location {
+            Location::Local(path) => Some(path.clone()),
+            Location::Remote(_) => None,
         })
         .take(limit)
         .collect()

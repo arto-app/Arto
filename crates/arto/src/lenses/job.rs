@@ -308,6 +308,7 @@ impl KeyBuilder {
         );
         match document {
             Location::Local(path) => key.field(&path.to_string_lossy()),
+            Location::Remote(_) => key.field(&document.to_string()),
         }
         key
     }

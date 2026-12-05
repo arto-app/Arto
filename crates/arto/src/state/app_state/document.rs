@@ -47,6 +47,8 @@ pub enum Unreadable {
     NotText,
     /// Anything else, as the system worded it.
     Other(String),
+    /// A mounted source could not give it, and why.
+    Source(crate::mounts::Failure),
 }
 
 impl From<&std::io::Error> for Unreadable {
@@ -99,10 +101,27 @@ impl Document {
     /// The name to put in the header and the window title.
     pub fn display_name(&self) -> String {
         match &self.content {
-            DocumentContent::File(location) | DocumentContent::FileError(location, _) => location
-                .name()
-                .unwrap_or_else(|| t!("app.document.unnamed").into_owned()),
+            DocumentContent::File(location) | DocumentContent::FileError(location, _) => {
+                location.name().unwrap_or_else(|| match location {
+                    Location::Local(_) => t!("app.document.unnamed").into_owned(),
+                    Location::Remote(_) => crate::utils::paths::document_name(location),
+                })
+            }
             DocumentContent::None => t!("app.document.welcome").into_owned(),
+        }
+    }
+
+    /// Put a document that could not be shown back to being read, so the
+    /// viewer asks for it again; whether anything changed.
+    ///
+    /// The error page holds no viewer, and a viewer is what reads.
+    pub fn read_again(&mut self) -> bool {
+        match &self.content {
+            DocumentContent::FileError(location, _) => {
+                self.content = DocumentContent::File(location.clone());
+                true
+            }
+            DocumentContent::File(_) | DocumentContent::None => false,
         }
     }
 
@@ -155,6 +174,34 @@ mod tests {
             Unreadable::from(&denied),
             Unreadable::Other("Permission denied".to_string())
         );
+    }
+
+    #[test]
+    fn a_document_that_could_not_be_read_is_read_again_when_asked() {
+        let mounted = Location::Remote(arto_types::RemoteLocation::new("wiki", "faq"));
+        for location in [Location::from(PathBuf::from("/gone.md")), mounted] {
+            let mut document = Document {
+                content: DocumentContent::FileError(
+                    location.clone(),
+                    Unreadable::Other("sign in first".into()),
+                ),
+                ..Default::default()
+            };
+
+            assert!(document.read_again());
+            assert_eq!(document.content, DocumentContent::File(location));
+        }
+    }
+
+    #[test]
+    fn a_document_on_screen_or_none_is_left_as_it_is_by_reading_again() {
+        let shown = Document::new(Path::new("/a.md"));
+        for document in [shown, Document::default()] {
+            let mut again = document.clone();
+
+            assert!(!again.read_again());
+            assert_eq!(again, document);
+        }
     }
 
     #[test]

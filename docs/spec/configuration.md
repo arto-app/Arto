@@ -40,6 +40,7 @@ saved again in a shape it can read.
 | `sidebar` | The panel and the margin trace — [Panel](#panel) |
 | `windowPosition`, `windowSize`, `zoom` | Where a window opens, how large, at what zoom — [Windows](#windows) |
 | `lenses` | What a document can be looked at through — [Lenses](./lenses.md) |
+| `mounts` | Sources of documents other than the disk — [Mounts](#mounts) |
 
 ## Startup and new windows
 
@@ -260,6 +261,39 @@ percentage of the screen:
 
 Each of the three also takes `onStartup` and `onNewWindow`; see
 [Startup and new windows](#startup-and-new-windows).
+
+## Mounts
+
+`mounts` lists sources of documents other than the disk — a knowledge base,
+a wiki — each read through a driver, a program of its own that Arto starts
+when the source is first opened and stops when Arto quits. Writing a driver
+is described in [Writing a driver](./drivers.md).
+
+```json
+{
+  "mounts": [
+    {
+      "id": "wiki",
+      "label": "Team wiki",
+      "command": ["wiki-driver", "--stdio"],
+      "settings": { "workspace": "acme" }
+    }
+  ]
+}
+```
+
+| Key | What it holds |
+| --- | --- |
+| `id` | What the source is known by: letters, digits, `-` and `_`, unique among the mounts |
+| `label` | What the panel calls it |
+| `command` | The driver to start: the program, then its arguments, run without a shell |
+| `settings` | Handed to the driver as it is; what it may hold is the driver's to say |
+
+Each source is shown in the panel's Places face below the folders, and its
+documents are read like files: they keep their place in the history, the
+stars and the highlights, as long as the mount keeps its `id`. Arto only
+reads a source, never writes to it. A mount with a mistake in it — an empty
+or repeated `id`, no `command` — is left out, and the others still apply.
 
 ## Editor support
 

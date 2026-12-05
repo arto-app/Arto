@@ -1,7 +1,7 @@
 use super::{AppState, FocusedPanel};
 use crate::bookmarks::BOOKMARKS;
 use crate::roots::{Origin, Roots};
-use arto_types::Location;
+use arto_types::{Location, RemoteLocation};
 use dioxus::prelude::*;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -64,6 +64,9 @@ pub enum Group {
     /// the row: without it a cursor could not walk from today's copy to
     /// yesterday's, because it could not tell them apart.
     Day(crate::visits::Bucket),
+    /// The tree of a mounted source, by the mount's id (see
+    /// [`crate::mounts::intern`]).
+    Mount(&'static str),
 }
 
 /// A row of the tree: which group it is drawn in, which root it descends
@@ -148,6 +151,32 @@ impl Sidebar {
             .temps()
             .last()
             .or_else(|| self.roots.places().first())
+    }
+
+    /// Open every row of a mount's tree above a document, given its
+    /// `ancestors` from the nearest up, and the key its driver gives the top
+    /// of the source.
+    ///
+    /// The tree draws that top as the mount's own row
+    /// ([`crate::mounts::mount_row`]), whatever its key, so that is the row
+    /// opened for it and the root every other row is named under.
+    pub fn expand_mount_towards(
+        &mut self,
+        mount: &str,
+        ancestors: &[RemoteLocation],
+        root_key: Option<&str>,
+    ) {
+        let group = Group::Mount(crate::mounts::intern(mount));
+        let root = crate::mounts::mount_row(mount);
+        self.expanded_dirs
+            .insert((group, root.clone(), root.clone()));
+        for ancestor in ancestors {
+            if root_key == Some(ancestor.key.as_str()) {
+                continue;
+            }
+            self.expanded_dirs
+                .insert((group, root.clone(), Location::Remote(ancestor.clone())));
+        }
     }
 
     /// Expand every directory between a root and `path`, so revealing a
@@ -284,6 +313,8 @@ impl AppState {
         let sidebar = self.sidebar.read();
         let covering = match &target {
             Location::Local(path) => sidebar.roots.covering(path),
+            // A mounted source is no folder to look through.
+            Location::Remote(_) => return None,
         };
         let root = covering.or_else(|| sidebar.primary_root())?.clone();
         Some((root, target))
@@ -361,7 +392,19 @@ impl AppState {
     /// Implicit: a root that already covers it is expanded down to it, and
     /// only a document outside every root brings a new one in.
     pub fn reveal_in_roots(&mut self, location: &Location) {
-        let Location::Local(file) = location;
+        let file = match location {
+            Location::Local(file) => file,
+            Location::Remote(remote) => {
+                let ancestors = crate::mounts::ancestors(remote);
+                let root_key = crate::mounts::root_key(&remote.mount);
+                self.sidebar.write().expand_mount_towards(
+                    &remote.mount,
+                    &ancestors,
+                    root_key.as_deref(),
+                );
+                return;
+            }
+        };
         let mut sidebar = self.sidebar.write();
         let decision = sidebar.roots.decide(file, Origin::Implicit);
         sidebar.roots.apply(&decision);
@@ -595,6 +638,24 @@ mod tests {
     #[test]
     fn primary_root_of_an_empty_tree_is_nothing() {
         assert_eq!(Sidebar::default().primary_root(), None);
+    }
+
+    #[test]
+    fn revealing_a_mounted_document_opens_every_row_above_it() {
+        let mut sidebar = Sidebar::default();
+        let at = |key: &str| RemoteLocation::new("wiki", key);
+        let row = |key: &str| Location::Remote(at(key));
+        let group = Group::Mount(crate::mounts::intern("wiki"));
+
+        // The source calls its top `top`; the tree draws it as the mount's
+        // own row, and every row under it is named from there.
+        sidebar.expand_mount_towards("wiki", &[at("guide"), at("top")], Some("top"));
+
+        let mount_row = crate::mounts::mount_row("wiki");
+        assert!(sidebar.is_expanded(group, &mount_row, &mount_row));
+        assert!(sidebar.is_expanded(group, &mount_row, &row("guide")));
+        assert!(!sidebar.is_expanded(group, &mount_row, &row("top")));
+        assert!(!sidebar.is_expanded(group, &mount_row, &row("setup")));
     }
 
     #[test]

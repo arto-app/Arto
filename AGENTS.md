@@ -55,7 +55,7 @@ documentation's links and the workflow files. CI runs the same recipes.
 | `crates/arto-lsp/` | The wire protocol: JSON-RPC 2.0 in LSP framing, and the socket it runs on |
 | `crates/arto-mcp/` | `arto mcp`: an MCP server over the wire protocol, for agents |
 | `crates/arto-page/` | Standalone page renderer: `arto page` CLI and the Quick Look static library |
-| `crates/arto-types/` | Values `config.json` and the wire protocol both carry (`Theme`, `FileOpenBehavior`) |
+| `crates/arto-types/` | Values `config.json`, the wire protocol and the app's own lists carry (`Theme`, `FileOpenBehavior`, `Location`) |
 | `frontend/` | TypeScript and CSS bundled into each crate's `assets/frontend/` by Vite, drawing documents with the released `@arto-app/markdown` |
 | `samples/` | Rendering samples; their HTML is snapshot-tested in `arto-page` as the app's record of the renderer it depends on |
 | `schemas/` | JSON Schema of `config.json`, generated from `arto-config` and kept in step by its tests |

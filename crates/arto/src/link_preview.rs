@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
 
-use crate::link_target::{resolve_document_link, split_link_fragment};
+use crate::link_target::{resolve_link, split_link_fragment};
 use crate::markdown::{self, RenderOptions};
 use crate::utils::file::is_markdown_file;
 
@@ -113,12 +113,33 @@ impl PreviewCache {
 /// preview.
 pub async fn preview(current: Location, link: String) -> Result<Arc<String>, Unavailable> {
     let (path, _fragment) = split_link_fragment(&link);
-    let target = resolve_document_link(&current, path).ok_or(Unavailable::Unresolved)?;
-    let options = markdown::preview_options();
-    let Location::Local(target) = target;
-    tokio::task::spawn_blocking(move || load(&target, &options, &CACHE))
+    let target = resolve_link(current, path.to_string())
         .await
-        .map_err(|error| Unavailable::Unreadable(error.to_string()))?
+        .ok_or(Unavailable::Unresolved)?;
+    let options = markdown::preview_options();
+    match target {
+        Location::Local(target) => {
+            tokio::task::spawn_blocking(move || load(&target, &options, &CACHE))
+                .await
+                .map_err(|error| Unavailable::Unreadable(error.to_string()))?
+        }
+        // Its driver keeps the text; only the rendering is done again.
+        Location::Remote(target) => {
+            let document = crate::mounts::read(target)
+                .await
+                .map_err(|failure| Unavailable::Unreadable(failure.to_string()))?;
+            if document.text.len() as u64 > MAX_PREVIEW_BYTES {
+                return Err(Unavailable::TooLarge);
+            }
+            tokio::task::spawn_blocking(move || {
+                markdown::render_mounted_preview(&document.text, &options)
+                    .map(Arc::new)
+                    .map_err(|error| Unavailable::Unreadable(error.to_string()))
+            })
+            .await
+            .map_err(|error| Unavailable::Unreadable(error.to_string()))?
+        }
+    }
 }
 
 /// The rendering of the Markdown file at `path`, from `cache` when the file

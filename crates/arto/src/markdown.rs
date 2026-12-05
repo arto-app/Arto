@@ -58,6 +58,72 @@ pub fn render_to_html_with_toc(
     })
 }
 
+/// The files a mounted document names: none on this disk. Its images are not
+/// drawn, and its links are answered by its driver when followed.
+///
+/// A link to another Markdown document is taken to be there: only the driver
+/// can say whether it is, and only when asked, so drawing every such link as
+/// missing would mark the links that work along with the ones that do not.
+struct NoFiles;
+
+impl arto_markdown::Files for NoFiles {
+    fn stat(&self, path: &Path) -> Option<arto_markdown::FileStat> {
+        crate::utils::file::is_markdown_file(path).then(|| arto_markdown::FileStat {
+            path: path.to_path_buf(),
+            len: 0,
+            modified: None,
+        })
+    }
+
+    fn read(&self, _: &Path, _: u64) -> Option<Vec<u8>> {
+        None
+    }
+}
+
+/// What a mounted document is rendered as being at: a path with no folder,
+/// so its links are left as written for its driver to resolve, and with no
+/// file behind it.
+const MOUNTED_BASE_PATH: &str = "";
+
+/// [`render_to_html_with_toc`] for a document a driver brought, which names
+/// no file on this disk.
+pub fn render_mounted_with_toc(markdown: impl AsRef<str>) -> Result<Rendered> {
+    let rendered = arto_markdown::Renderer::new(&NoFiles).render_to_html_with_toc(
+        markdown,
+        MOUNTED_BASE_PATH,
+        &render_options(),
+    )?;
+    Ok(Rendered {
+        html: rendered.html,
+        headings: rendered.headings,
+        reading: rendered.reading,
+    })
+}
+
+/// [`render_detached`] for what was not read from a mounted document — what
+/// a lens answered about it.
+pub fn render_mounted_detached(markdown: impl AsRef<str>) -> Result<String> {
+    let rendered = arto_markdown::Renderer::new(&NoFiles).render_detached(
+        markdown,
+        MOUNTED_BASE_PATH,
+        &detached_options(render_options()),
+    )?;
+    Ok(rendered.html)
+}
+
+/// [`render_preview`] for a document a driver brought.
+pub fn render_mounted_preview(
+    markdown: impl AsRef<str>,
+    options: &RenderOptions,
+) -> Result<String> {
+    let rendered = arto_markdown::Renderer::new(&NoFiles).render_preview(
+        markdown,
+        MOUNTED_BASE_PATH,
+        options,
+    )?;
+    Ok(rendered.html)
+}
+
 /// Extract the Markdown source behind a selection of the rendered text.
 ///
 /// The same preferences the document was rendered with, because the map that
@@ -132,6 +198,43 @@ pub fn render_preview(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mounted_document_s_links_are_left_as_written_for_its_driver() {
+        let rendered = arto_markdown::Renderer::new(&NoFiles)
+            .render_to_html_with_toc(
+                "[Setup](guide/setup.md#install)",
+                MOUNTED_BASE_PATH,
+                &RenderOptions::default(),
+            )
+            .unwrap();
+
+        assert!(
+            rendered
+                .html
+                .contains(r#"data-md-link="guide/setup.md#install""#),
+            "{}",
+            rendered.html
+        );
+    }
+
+    #[test]
+    fn a_mounted_document_s_links_are_not_drawn_as_missing() {
+        let rendered = arto_markdown::Renderer::new(&NoFiles)
+            .render_to_html_with_toc(
+                "[Setup](Xk2c9.md) ![chart](chart.png)",
+                MOUNTED_BASE_PATH,
+                &RenderOptions::default(),
+            )
+            .unwrap();
+
+        assert!(
+            !rendered.html.contains("md-link-missing"),
+            "{}",
+            rendered.html
+        );
+        assert!(rendered.images.is_empty());
+    }
 
     #[test]
     fn an_answer_is_rendered_with_its_raw_html_escaped() {

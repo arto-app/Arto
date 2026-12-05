@@ -207,18 +207,23 @@ pub(super) fn copy_link_path_from_cursor() {
 }
 
 pub(super) fn copy_current_file_path(state: &AppState) {
-    if let Some(location) = get_current_location(state) {
-        let Location::Local(file) = location;
-        crate::utils::clipboard::copy_text(file.to_string_lossy());
-        show_action_feedback(&t!("keybindings.feedback.copied"));
+    // A mounted document has no path; the link to it is copied from the
+    // panel's menu.
+    match get_current_location(state) {
+        Some(Location::Local(file)) => {
+            crate::utils::clipboard::copy_text(file.to_string_lossy());
+            show_action_feedback(&t!("keybindings.feedback.copied"));
+        }
+        Some(Location::Remote(_)) | None => {}
     }
 }
 
 pub(super) fn copy_file_path_with_line(state: &AppState, is_range: bool) {
-    let Some(location) = get_current_location(state) else {
-        return;
+    let file = match get_current_location(state) {
+        Some(Location::Local(file)) => file,
+        // `path:line` is for an editor, which cannot open a mounted document.
+        Some(Location::Remote(_)) | None => return,
     };
-    let Location::Local(file) = location;
     spawn_detached(async move {
         let js =
             "(() => { dioxus.send(window.Arto?.contentCursor?.getSourceLineRange() ?? null); })()";
@@ -236,7 +241,14 @@ pub(super) fn copy_markdown_source(state: &AppState) {
     let Some(location) = get_current_location(state) else {
         return;
     };
-    let Location::Local(file) = location;
+    // What was rendered, for a mounted document: its driver is not asked
+    // again, and there is no file to read.
+    let rendered = state
+        .rendered_source
+        .peek()
+        .as_ref()
+        .filter(|rendered| rendered.location == location)
+        .map(|rendered| rendered.source.clone());
     spawn_detached(async move {
         #[derive(serde::Deserialize)]
         struct MarkdownSourceRequest {
@@ -259,7 +271,16 @@ pub(super) fn copy_markdown_source(state: &AppState) {
         }) = eval.recv::<MarkdownSourceRequest>().await
         {
             let handle = std::thread::spawn(move || {
-                let source = crate::utils::source_lines::extract_source_lines(&file, start, end)?;
+                let source = match &location {
+                    Location::Local(file) => {
+                        crate::utils::source_lines::extract_source_lines(file, start, end)?
+                    }
+                    Location::Remote(_) => crate::utils::source_lines::extract_text_lines(
+                        rendered.as_deref()?,
+                        start,
+                        end,
+                    )?,
+                };
                 if selected_text.trim().is_empty() {
                     return Some(source);
                 }
