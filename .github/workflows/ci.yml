@@ -250,7 +250,7 @@ jobs:
       - uses: raven-actions/actionlint@v2
       # Policy in .github/zizmor.yml. Findings below "low" are advice
       # (self-repository syntax, superfluous actions), not failures.
-      - uses: zizmorcore/zizmor-action@v0.8.1
+      - uses: zizmorcore/zizmor-action@v0.9.2
         with:
           advanced-security: false
           min-severity: low
