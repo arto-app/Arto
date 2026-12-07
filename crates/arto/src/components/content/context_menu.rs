@@ -57,6 +57,14 @@ pub fn ContentContextMenu(menu: ContentContextMenuState, on_close: EventHandler<
     } = menu;
     let shortcut = |action| shortcut_hint_for_context_action(KeyContext::Content, action);
     let state = use_context::<crate::state::AppState>();
+    // The source the page was rendered from, which the lines on it count
+    // into, whichever source the document came from.
+    let on_screen = state
+        .rendered_source
+        .peek()
+        .as_ref()
+        .filter(|rendered| state.current_location().as_ref() == Some(&rendered.location))
+        .map(|rendered| rendered.source.clone());
 
     // Extract copyable source from context (code blocks, mermaid, math)
     let (copy_code_source, code_block_line, code_block_line_end) = match &context {
@@ -269,7 +277,7 @@ pub fn ContentContextMenu(menu: ContentContextMenuState, on_close: EventHandler<
             if has_selection {
                 CopyAsSubmenu {
                     selected_text: selected_text.clone(),
-                    current_file: current_file.clone(),
+                    source: on_screen.clone(),
                     source_line: source_line,
                     source_line_end: source_line_end,
                     on_close: on_close,
@@ -291,6 +299,7 @@ pub fn ContentContextMenu(menu: ContentContextMenuState, on_close: EventHandler<
                 CopyCodeAsSubmenu {
                     code_content,
                     current_file: current_file.clone(),
+                    source: on_screen.clone(),
                     block_source_line: code_block_line,
                     block_source_line_end: code_block_line_end,
                     on_close: on_close,
@@ -421,14 +430,14 @@ fn copy_special_block_image(is_mermaid: bool, opaque: bool) {
 
 /// Copy markdown source from file using pre-captured line range and selected text.
 fn copy_markdown_source_direct(
-    file: std::path::PathBuf,
+    source: std::sync::Arc<str>,
     source_line: u32,
     source_line_end: u32,
     selected_text: String,
 ) {
     spawn_detached(async move {
         let extracted = tokio::task::spawn_blocking(move || {
-            markdown_to_copy(&file, source_line, source_line_end, &selected_text)
+            markdown_to_copy(&source, source_line, source_line_end, &selected_text)
         })
         .await;
         match extracted {
@@ -445,9 +454,9 @@ fn copy_markdown_source_direct(
 }
 
 /// The Markdown behind `selected_text` within lines `start..=end` of
-/// `file`, or the lines whole when nothing is selected.
-fn markdown_to_copy(file: &Path, start: u32, end: u32, selected_text: &str) -> Option<String> {
-    let source = crate::utils::source_lines::extract_source_lines(file, start, end)?;
+/// `source`, or the lines whole when nothing is selected.
+fn markdown_to_copy(source: &str, start: u32, end: u32, selected_text: &str) -> Option<String> {
+    let source = crate::utils::source_lines::extract_text_lines(source, start, end)?;
     if selected_text.trim().is_empty() {
         return Some(source);
     }
@@ -516,36 +525,23 @@ mod tests {
 
     #[test]
     fn without_a_selection_the_whole_lines_are_copied() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("doc.md");
-        std::fs::write(
-            &file,
-            indoc::indoc! {"
+        let source = indoc::indoc! {"
             # Title
 
             First paragraph.
             Second line.
-        "},
-        )
-        .unwrap();
+        "};
 
         assert_eq!(
-            markdown_to_copy(&file, 3, 4, "  "),
+            markdown_to_copy(source, 3, 4, "  "),
             Some("First paragraph.\nSecond line.".to_string())
         );
     }
 
     #[test]
-    fn lines_the_file_does_not_have_copy_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("doc.md");
-        std::fs::write(&file, "one line\n").unwrap();
-
-        assert_eq!(markdown_to_copy(&file, 5, 6, ""), None);
-        assert_eq!(
-            markdown_to_copy(&dir.path().join("gone.md"), 1, 1, ""),
-            None
-        );
+    fn lines_the_source_does_not_have_copy_nothing() {
+        assert_eq!(markdown_to_copy("one line\n", 5, 6, ""), None);
+        assert_eq!(markdown_to_copy("", 1, 1, ""), None);
     }
 
     #[test]

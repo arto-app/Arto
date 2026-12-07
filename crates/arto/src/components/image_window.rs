@@ -44,16 +44,20 @@ pub fn ImageWindow(props: ImageWindowProps) -> Element {
         // drew an image from the app's own origin is tainted — reading it back
         // throws. An image the app serves therefore reaches the window as its
         // bytes instead of as its URL.
-        let src =
-            crate::assets::images::data_url_for(&props.src).unwrap_or_else(|| props.src.clone());
-        spawn_viewer_init(
-            "image",
-            "initImageWindow",
-            vec![
-                serde_json::to_string(&src).unwrap_or_default(),
-                serde_json::to_string(&props.image_id).unwrap_or_default(),
-            ],
-        );
+        let (src, image_id) = (props.src.clone(), props.image_id.clone());
+        spawn(async move {
+            let src = crate::assets::images::data_url_for(&src)
+                .await
+                .unwrap_or(src);
+            spawn_viewer_init(
+                "image",
+                "initImageWindow",
+                vec![
+                    serde_json::to_string(&src).unwrap_or_default(),
+                    serde_json::to_string(&image_id).unwrap_or_default(),
+                ],
+            );
+        });
     });
 
     rsx! {

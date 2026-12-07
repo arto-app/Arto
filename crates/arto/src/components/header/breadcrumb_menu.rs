@@ -1,4 +1,3 @@
-use arto_types::Location;
 use std::path::Path;
 
 use crate::components::popover::Popover;
@@ -47,7 +46,7 @@ pub fn Breadcrumb(label: String) -> Element {
     let prefix = current
         .as_ref()
         .and_then(|location| {
-            let Location::Local(file) = location;
+            let file = crate::sources::local_path(location)?;
             let sidebar = state.sidebar.read();
             let root = sidebar.roots.covering(file)?;
             let parent = file.parent()?;

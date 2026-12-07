@@ -28,6 +28,7 @@ mod reading_time;
 pub mod relaunch;
 mod roots;
 mod scroll_anchor;
+pub mod sources;
 mod state;
 mod tasks;
 mod theme;

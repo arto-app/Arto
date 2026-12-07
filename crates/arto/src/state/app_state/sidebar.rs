@@ -58,6 +58,9 @@ pub enum Group {
     /// A face whose rows are one list with no groups in it: Starred, and the
     /// documents that link here.
     Flat,
+    /// The root a source put in the panel (see
+    /// [`crate::sources::extra_roots`]), by its id.
+    Source(&'static str),
     /// One day of the history. The same document is a row under every day it
     /// was read on — which is what the history is for — so, as with a folder
     /// that is in both of the tree's groups, the day is part of what names
@@ -150,17 +153,67 @@ impl Sidebar {
             .or_else(|| self.roots.places().first())
     }
 
-    /// Expand every directory between a root and `path`, so revealing a
-    /// document opens the way down to it rather than only selecting it.
-    pub fn expand_towards(&mut self, group: Group, root: &Path, path: &Path) {
-        let mut current = path.parent();
-        while let Some(dir) = current {
-            self.expanded_dirs
-                .insert((group, Location::from(root), Location::from(dir)));
-            if dir == root {
+    /// The roots of `group`, in the order the tree draws them.
+    pub fn roots_of(&self, group: Group) -> Vec<Location> {
+        let roots = match group {
+            Group::Current => self.roots.temps(),
+            Group::Bookmark => self.roots.places(),
+            Group::Source(id) => {
+                return crate::sources::extra_roots()
+                    .into_iter()
+                    .filter(|root| root.id == id)
+                    .map(|root| root.location)
+                    .collect();
+            }
+            Group::Flat | Group::Day(_) => &[],
+        };
+        roots.iter().map(Location::from).collect()
+    }
+
+    /// Every root the tree draws, with the group it is drawn in: the
+    /// window's own folder first, then the places, then what sources put in
+    /// the panel.
+    pub fn tree_roots(&self) -> Vec<(Group, Location)> {
+        [Group::Current, Group::Bookmark]
+            .into_iter()
+            .flat_map(|group| {
+                self.roots_of(group)
+                    .into_iter()
+                    .map(move |root| (group, root))
+            })
+            .chain(
+                crate::sources::extra_roots()
+                    .into_iter()
+                    .map(|root| (Group::Source(root.id), root.location)),
+            )
+            .collect()
+    }
+
+    /// What the window is reading in: the root that holds `document`, from
+    /// whichever source, or failing that the window's own folder.
+    pub fn scope_of(&self, document: Option<&Location>) -> Option<Location> {
+        document
+            .and_then(|document| {
+                self.tree_roots()
+                    .into_iter()
+                    .map(|(_, root)| root)
+                    .find(|root| crate::sources::is_within(document, root))
+            })
+            .or_else(|| self.primary_root().map(Location::from))
+    }
+
+    /// Expand every row between a root and `target`, so revealing a
+    /// document opens the way down to it rather than only selecting it. The
+    /// way is the one the source says `target` is in.
+    pub fn expand_towards(&mut self, group: Group, root: &Location, target: &Location) {
+        let mut current = crate::sources::parent(target);
+        while let Some(row) = current {
+            let reached = row == *root;
+            current = crate::sources::parent(&row);
+            self.expanded_dirs.insert((group, root.clone(), row));
+            if reached {
                 break;
             }
-            current = dir.parent();
         }
     }
 }
@@ -282,9 +335,11 @@ impl AppState {
     pub fn backlinks_scope(&self) -> Option<(PathBuf, Location)> {
         let target = self.current_location()?;
         let sidebar = self.sidebar.read();
-        let covering = match &target {
-            Location::Local(path) => sidebar.roots.covering(path),
-        };
+        if !crate::sources::capabilities(&target).backlinks {
+            return None;
+        }
+        let covering =
+            crate::sources::local_path(&target).and_then(|path| sidebar.roots.covering(path));
         let root = covering.or_else(|| sidebar.primary_root())?.clone();
         Some((root, target))
     }
@@ -353,7 +408,9 @@ impl AppState {
             self.add_root(&parent);
             Group::Current
         };
-        self.sidebar.write().expand_towards(group, &parent, root);
+        self.sidebar
+            .write()
+            .expand_towards(group, &Location::from(&parent), &Location::from(root));
     }
 
     /// Make room in the tree for a document that is about to be opened.
@@ -361,17 +418,33 @@ impl AppState {
     /// Implicit: a root that already covers it is expanded down to it, and
     /// only a document outside every root brings a new one in.
     pub fn reveal_in_roots(&mut self, location: &Location) {
-        let Location::Local(file) = location;
         let mut sidebar = self.sidebar.write();
-        let decision = sidebar.roots.decide(file, Origin::Implicit);
-        sidebar.roots.apply(&decision);
-        let root = match &decision {
-            crate::roots::Decision::Reveal { root } => root.clone(),
-            crate::roots::Decision::Push { root, .. } => root.clone(),
+        let (group, root) = match crate::sources::local_path(location) {
+            // A file brings its folder in as the window's own when no root
+            // holds it yet.
+            Some(file) => {
+                let decision = sidebar.roots.decide(file, Origin::Implicit);
+                sidebar.roots.apply(&decision);
+                let root = match &decision {
+                    crate::roots::Decision::Reveal { root } => root.clone(),
+                    crate::roots::Decision::Push { root, .. } => root.clone(),
+                };
+                (Group::Current, Location::from(root))
+            }
+            // Anything else is revealed under the root that holds it, if one
+            // does.
+            None => match sidebar
+                .tree_roots()
+                .into_iter()
+                .find(|(_, root)| crate::sources::is_within(location, root))
+            {
+                Some(found) => found,
+                None => return,
+            },
         };
         // Both sides spelled the way the tree spells them: expanding walks the
-        // document's own path up to the root, and a key would not match it.
-        sidebar.expand_towards(Group::Current, &root, file);
+        // document's own way up to the root, and a key would not match it.
+        sidebar.expand_towards(group, &root, location);
     }
 
     /// Toggle directory expansion state
@@ -598,14 +671,45 @@ mod tests {
     }
 
     #[test]
+    fn the_tree_s_roots_are_the_window_s_folder_then_the_places() {
+        let sidebar = Sidebar {
+            roots: Roots::new(vec![PathBuf::from("/place")], vec![PathBuf::from("/here")]),
+            ..Default::default()
+        };
+
+        assert_eq!(
+            sidebar.tree_roots(),
+            [
+                (Group::Current, local("/here")),
+                (Group::Bookmark, local("/place")),
+            ]
+        );
+        assert!(sidebar.roots_of(Group::Flat).is_empty());
+    }
+
+    #[test]
+    fn a_window_reads_in_the_root_that_holds_its_document() {
+        let sidebar = Sidebar {
+            roots: Roots::new(vec![PathBuf::from("/place")], vec![PathBuf::from("/here")]),
+            ..Default::default()
+        };
+
+        assert_eq!(
+            sidebar.scope_of(Some(&local("/place/notes/a.md"))),
+            Some(local("/place"))
+        );
+        assert_eq!(
+            sidebar.scope_of(Some(&local("/elsewhere/a.md"))),
+            Some(local("/here"))
+        );
+        assert_eq!(sidebar.scope_of(None), Some(local("/here")));
+    }
+
+    #[test]
     fn expanding_towards_opens_every_directory_down_to_the_document() {
         let mut sidebar = Sidebar::default();
         let root = &local("/w/arto");
-        sidebar.expand_towards(
-            Group::Current,
-            Path::new("/w/arto"),
-            Path::new("/w/arto/docs/api/auth.md"),
-        );
+        sidebar.expand_towards(Group::Current, root, &local("/w/arto/docs/api/auth.md"));
 
         assert!(sidebar.is_expanded(Group::Current, root, root));
         assert!(sidebar.is_expanded(Group::Current, root, &local("/w/arto/docs")));

@@ -12,7 +12,6 @@ use crate::components::lens_controls::LensControls;
 use crate::components::reading_time::ReadingTime;
 use crate::components::theme_selector::ThemeSelector;
 use crate::state::AppState;
-use arto_types::Location;
 
 #[component]
 pub fn Header() -> Element {
@@ -104,9 +103,9 @@ pub fn Header() -> Element {
                             class: if *is_copied.read() { "copied" },
                             title: t!("header.copy_full_path").to_string(),
                             onclick: {
-                                let path_str = match &location {
-                                    Location::Local(path) => path.to_string_lossy().to_string(),
-                                };
+                                let path_str = crate::sources::local_path(&location)
+                                    .map(|path| path.to_string_lossy().to_string())
+                                    .unwrap_or_else(|| location.to_string());
                                 move |_| {
                                     crate::utils::clipboard::copy_text(&path_str);
                                     // Show success feedback

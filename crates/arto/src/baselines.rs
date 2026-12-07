@@ -216,10 +216,8 @@ impl Store {
     }
 
     fn file(&self, document: &Location) -> PathBuf {
-        let key = match document {
-            Location::Local(path) => path.to_string_lossy(),
-        };
-        self.root.join(record_file_name(&[&key], "json.gz"))
+        self.root
+            .join(record_file_name(&[&document.to_string()], "json.gz"))
     }
 }
 

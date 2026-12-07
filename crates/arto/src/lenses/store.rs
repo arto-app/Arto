@@ -263,9 +263,7 @@ impl Store {
 
 /// What a document is filed under: its path as the page names it.
 fn document_name(document: &Location) -> String {
-    match document {
-        Location::Local(path) => path.to_string_lossy().into_owned(),
-    }
+    document.to_string()
 }
 
 fn hex(bytes: &Key) -> String {

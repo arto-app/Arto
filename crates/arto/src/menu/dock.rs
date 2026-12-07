@@ -16,7 +16,6 @@ use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
-use arto_types::Location;
 use dioxus_desktop::muda::{ContextMenu, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use dioxus_desktop::window;
 use objc2::rc::Retained;
@@ -87,9 +86,8 @@ impl DockItem {
 /// their rows either.
 fn recent_documents(visits: &[Visit], limit: usize) -> Vec<PathBuf> {
     documents(visits)
-        .map(|visit| match &visit.location {
-            Location::Local(path) => path.clone(),
-        })
+        // The Dock opens files.
+        .filter_map(|visit| crate::sources::local_path(&visit.location).map(Into::into))
         .take(limit)
         .collect()
 }

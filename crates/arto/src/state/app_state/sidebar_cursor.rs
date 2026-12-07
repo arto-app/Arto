@@ -5,105 +5,83 @@
 //! No Dioxus dependency — easy to unit test.
 
 use std::collections::HashSet;
-use std::fs;
-use std::path::{Path, PathBuf};
 
 use super::sidebar::{Group, PanelRow, TreeRow};
-use crate::utils::file::is_markdown_file;
+use crate::sources::{Item, Listing};
 use arto_types::Location;
 
 /// Maximum recursion depth for directory traversal.
 /// Prevents unbounded recursion from symlink cycles or extremely deep trees.
 const MAX_DEPTH: usize = 128;
 
+/// Whether the tree draws `item`: everything when every file is shown, and
+/// otherwise containers and the documents it renders. The tree and the
+/// cursor ask the same question, so the cursor walks the rows the eye sees.
+pub fn shown_in_tree(item: &Item, show_all_files: bool) -> bool {
+    show_all_files || item.kind.is_container() || item.markdown
+}
+
 /// Build a flat list of visible tree nodes, over every root the tree shows.
 ///
-/// Replicates the ordering in `file_explorer.rs`: each root heads its own
-/// subtree, directories before files and both alphabetical, so the cursor
-/// moves down through one root and on into the next exactly as the eye does.
-/// Respects `show_all_files` (hides non-markdown files when false) and only
-/// recurses into expanded directories.
+/// Walks the same listings `file_explorer.rs` draws: each root heads its own
+/// subtree, in the order its source lists it, so the cursor moves down
+/// through one root and on into the next exactly as the eye does. Respects
+/// `show_all_files` (hides non-markdown files when false) and only recurses
+/// into expanded directories.
 pub fn visible_items_in_roots(
-    roots: &[(Group, PathBuf)],
+    roots: &[(Group, Location)],
     expanded: &HashSet<TreeRow>,
     show_all_files: bool,
 ) -> Vec<PanelRow> {
     let mut items = Vec::new();
     for (group, root) in roots {
-        items.push((*group, Location::Local(root.clone())));
+        items.push((*group, root.clone()));
         // A shut root is one row, not a subtree. The rows under it are not
         // drawn, and a cursor that walked them would disappear into a folder
         // nobody had opened.
-        let key = (
-            *group,
-            Location::Local(root.clone()),
-            Location::Local(root.clone()),
-        );
+        let key = (*group, root.clone(), root.clone());
         if expanded.contains(&key) {
-            collect_visible(*group, root, root, expanded, show_all_files, &mut items, 0);
+            Walk {
+                group: *group,
+                root,
+                expanded,
+                show_all_files,
+                list: &crate::sources::listing,
+            }
+            .collect(root, &mut items, 0);
         }
     }
     items
 }
 
-fn collect_visible(
+/// One root's tree, walked down its open rows.
+struct Walk<'a> {
     group: Group,
-    root: &Path,
-    dir: &Path,
-    expanded: &HashSet<TreeRow>,
+    root: &'a Location,
+    expanded: &'a HashSet<TreeRow>,
     show_all_files: bool,
-    out: &mut Vec<PanelRow>,
-    depth: usize,
-) {
-    if depth >= MAX_DEPTH {
-        tracing::warn!(?dir, depth, "Reached max recursion depth in sidebar cursor");
-        return;
-    }
-    let Ok(entries) = fs::read_dir(dir) else {
-        tracing::debug!(?dir, "Failed to read directory for cursor navigation");
-        return;
-    };
+    list: &'a dyn Fn(&Location) -> Listing,
+}
 
-    // Collect (path, is_dir) tuples using DirEntry::file_type() to avoid
-    // redundant stat syscalls. Each entry is stat'd once here instead of
-    // multiple times in sort comparator + loop body.
-    let mut children: Vec<(PathBuf, bool)> = entries
-        .filter_map(|e| e.ok())
-        .map(|e| {
-            let is_dir = e.file_type().map(|ft| ft.is_dir()).unwrap_or(false);
-            (e.path(), is_dir)
-        })
-        .collect();
-
-    // Sort: directories first, then files, both alphabetical
-    children.sort_by(|(a, a_is_dir), (b, b_is_dir)| match (a_is_dir, b_is_dir) {
-        (true, false) => std::cmp::Ordering::Less,
-        (false, true) => std::cmp::Ordering::Greater,
-        _ => a.file_name().cmp(&b.file_name()),
-    });
-
-    for (child, is_dir) in children {
-        // Filter non-markdown files when show_all_files is false
-        if !show_all_files && !is_dir && !is_markdown_file(&child) {
-            continue;
+impl Walk<'_> {
+    fn collect(&self, at: &Location, out: &mut Vec<PanelRow>, depth: usize) {
+        if depth >= MAX_DEPTH {
+            tracing::warn!(%at, depth, "Reached max recursion depth in sidebar cursor");
+            return;
         }
+        for item in (self.list)(at).items() {
+            if !shown_in_tree(item, self.show_all_files) {
+                continue;
+            }
+            out.push((self.group, item.location.clone()));
 
-        out.push((group, Location::Local(child.clone())));
-
-        // Recurse into expanded directories. The row is the root it descends
-        // from as well as its path: one folder can be drawn under two roots,
-        // open in one and shut in the other.
-        let key = (group, Location::from(root), Location::Local(child.clone()));
-        if is_dir && expanded.contains(&key) {
-            collect_visible(
-                group,
-                root,
-                &child,
-                expanded,
-                show_all_files,
-                out,
-                depth + 1,
-            );
+            // Recurse into expanded directories. The row is the root it
+            // descends from as well as where it is: one folder can be drawn
+            // under two roots, open in one and shut in the other.
+            let key = (self.group, self.root.clone(), item.location.clone());
+            if item.kind.is_container() && self.expanded.contains(&key) {
+                self.collect(&item.location, out, depth + 1);
+            }
         }
     }
 }
@@ -154,9 +132,7 @@ pub fn move_up<T: Clone + PartialEq>(current: &Option<T>, items: &[T]) -> Option
 /// move cursor to its parent directory in the tree.
 pub fn find_parent_dir(current: &PanelRow, items: &[PanelRow]) -> Option<PanelRow> {
     let (group, location) = current;
-    let parent = match location {
-        Location::Local(path) => Location::Local(path.parent()?.to_path_buf()),
-    };
+    let parent = crate::sources::parent(location)?;
     items
         .iter()
         .find(|(row_group, row)| row_group == group && *row == parent)
@@ -166,7 +142,9 @@ pub fn find_parent_dir(current: &PanelRow, items: &[PanelRow]) -> Option<PanelRo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sources::ItemKind;
     use std::fs;
+    use std::path::{Path, PathBuf};
     use tempfile::TempDir;
 
     /// One root's visible items, without the root row `visible_items_in_roots`
@@ -178,23 +156,134 @@ mod tests {
     ) -> Vec<PathBuf> {
         rows(root, expanded, show_all_files)
             .into_iter()
-            .map(|(_, Location::Local(path))| path)
+            .filter_map(|(_, location)| {
+                crate::sources::local_path(&location).map(Path::to_path_buf)
+            })
             .collect()
     }
 
     /// The rows themselves, for the tests that care which list they are in.
     fn rows(root: &Path, expanded: &HashSet<TreeRow>, show_all_files: bool) -> Vec<PanelRow> {
         let mut items = Vec::new();
-        collect_visible(
-            Group::Current,
-            root,
-            root,
+        let root = Location::from(root);
+        Walk {
+            group: Group::Current,
+            root: &root,
             expanded,
             show_all_files,
-            &mut items,
-            0,
-        );
+            list: &crate::sources::listing,
+        }
+        .collect(&root, &mut items, 0);
         items
+    }
+
+    fn item(path: &str, kind: ItemKind, markdown: bool) -> Item {
+        Item {
+            location: Location::from(Path::new(path)),
+            name: path.rsplit('/').next().unwrap_or(path).to_string(),
+            kind,
+            markdown,
+        }
+    }
+
+    #[test]
+    fn the_tree_draws_folders_and_markdown_and_everything_when_asked() {
+        let folder = item("/w/docs", ItemKind::Container, false);
+        let markdown = item("/w/a.md", ItemKind::Document, true);
+        let text = item("/w/a.txt", ItemKind::Document, false);
+
+        assert!(shown_in_tree(&folder, false));
+        assert!(shown_in_tree(&markdown, false));
+        assert!(!shown_in_tree(&text, false));
+        assert!(shown_in_tree(&text, true));
+    }
+
+    #[test]
+    fn the_cursor_walks_whatever_the_source_lists_in_its_order() {
+        let expanded: HashSet<TreeRow> = [(
+            Group::Current,
+            Location::from(Path::new("/w")),
+            Location::from(Path::new("/w/docs")),
+        )]
+        .into();
+        let list = |at: &Location| match at.to_string().as_str() {
+            "/w" => Listing::Ready(vec![
+                item("/w/docs", ItemKind::Container, false),
+                item("/w/z.md", ItemKind::Document, true),
+                item("/w/a.txt", ItemKind::Document, false),
+            ]),
+            "/w/docs" => Listing::Ready(vec![item("/w/docs/guide.md", ItemKind::Document, true)]),
+            _ => Listing::Failed("nothing there".into()),
+        };
+        let root = Location::from(Path::new("/w"));
+        let mut rows = Vec::new();
+
+        Walk {
+            group: Group::Current,
+            root: &root,
+            expanded: &expanded,
+            show_all_files: false,
+            list: &list,
+        }
+        .collect(&root, &mut rows, 0);
+
+        assert_eq!(
+            rows.into_iter()
+                .map(|(_, at)| at.to_string())
+                .collect::<Vec<_>>(),
+            ["/w/docs", "/w/docs/guide.md", "/w/z.md"]
+        );
+    }
+
+    /// A source that answers a listing a moment after it is asked, as one
+    /// behind a driver does: `Loading` until it has, then the entries.
+    struct Slow {
+        answered: std::cell::Cell<bool>,
+    }
+
+    impl Slow {
+        fn listing(&self, at: &Location) -> Listing {
+            match (at.to_string().as_str(), self.answered.get()) {
+                ("/w", _) => Listing::Ready(vec![item("/w/wiki", ItemKind::Both, true)]),
+                ("/w/wiki", false) => Listing::Loading,
+                ("/w/wiki", true) => {
+                    Listing::Ready(vec![item("/w/wiki/page", ItemKind::Document, true)])
+                }
+                _ => Listing::Failed("run `wiki login` first".into()),
+            }
+        }
+    }
+
+    #[test]
+    fn rows_a_source_has_not_listed_yet_appear_once_it_has() {
+        let source = Slow {
+            answered: std::cell::Cell::new(false),
+        };
+        let root = Location::from(Path::new("/w"));
+        let expanded: HashSet<TreeRow> = [(
+            Group::Current,
+            root.clone(),
+            Location::from(Path::new("/w/wiki")),
+        )]
+        .into();
+        let walk = |source: &Slow| {
+            let mut rows = Vec::new();
+            Walk {
+                group: Group::Current,
+                root: &root,
+                expanded: &expanded,
+                show_all_files: false,
+                list: &|at| source.listing(at),
+            }
+            .collect(&root, &mut rows, 0);
+            rows.into_iter()
+                .map(|(_, at)| at.to_string())
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(walk(&source), ["/w/wiki"]);
+        source.answered.set(true);
+        assert_eq!(walk(&source), ["/w/wiki", "/w/wiki/page"]);
     }
 
     fn setup_test_tree() -> TempDir {
@@ -257,7 +346,7 @@ mod tests {
         let root = tmp.path();
 
         let items = visible_items_in_roots(
-            &[(Group::Current, root.to_path_buf())],
+            &[(Group::Current, Location::from(root))],
             &HashSet::new(),
             false,
         );
@@ -273,7 +362,7 @@ mod tests {
         expanded.insert((Group::Current, Location::from(root), Location::from(root)));
 
         let items =
-            visible_items_in_roots(&[(Group::Current, root.to_path_buf())], &expanded, false);
+            visible_items_in_roots(&[(Group::Current, Location::from(root))], &expanded, false);
 
         assert!(items.len() > 1);
         assert_eq!(items[0], (Group::Current, Location::from(root)));

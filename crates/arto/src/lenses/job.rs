@@ -306,9 +306,7 @@ impl KeyBuilder {
                 .map(|length| length.to_string())
                 .unwrap_or_default(),
         );
-        match document {
-            Location::Local(path) => key.field(&path.to_string_lossy()),
-        }
+        key.field(&document.to_string());
         key
     }
 

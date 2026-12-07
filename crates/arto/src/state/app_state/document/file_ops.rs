@@ -21,7 +21,7 @@ impl AppState {
         // document. A path typed or dropped in the wrong case opens the right
         // file on a case-insensitive disk, and every list that asks "is this
         // the one on screen?" compares strings.
-        let location = crate::utils::paths::true_location(&location.into());
+        let location = crate::sources::true_location(&location.into());
         self.reveal_in_roots(&location);
         if self.current_location().as_ref() != Some(&location) {
             self.keep_reading_position();

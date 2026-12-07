@@ -459,9 +459,9 @@ fn is_current(state: AppState, token: u64, generation: u64) -> bool {
 fn runner(lens: &Lens, source: &RenderedSource) -> Runner {
     Runner {
         invocation: Arc::new(agent::invocation(lens)),
-        cwd: match &source.location {
-            Location::Local(path) => path.parent().map(Into::into),
-        },
+        cwd: crate::sources::local_path(&source.location)
+            .and_then(|path| path.parent())
+            .map(Into::into),
         timeout: Duration::from_secs(lens.timeout_seconds),
         concurrency: lens.concurrency,
     }
@@ -528,8 +528,7 @@ impl Run<'_> {
 }
 
 fn render(markdown: &str, document: &Location) -> Result<String, String> {
-    let Location::Local(path) = document;
-    markdown::render_detached(markdown, path)
+    markdown::render_detached(markdown, document)
         .map_err(|error| t!("lenses.errors.render", reason = error).into_owned())
 }
 

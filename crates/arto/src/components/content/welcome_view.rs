@@ -65,7 +65,7 @@ pub fn WelcomeView() -> Element {
     let all_starred: Vec<Location> = bookmarks
         .items
         .iter()
-        .filter(|bookmark| !bookmark.is_dir())
+        .filter(|bookmark| bookmark.is_starred_document())
         .map(|bookmark| bookmark.location.clone())
         .collect();
     let starred: Vec<Location> = all_starred.iter().take(MAX_ROWS).cloned().collect();
@@ -138,10 +138,11 @@ pub fn WelcomeView() -> Element {
                                     key: "{place.display()}",
                                     location: Location::from(&place),
                                     icon: IconName::Folder,
-                                    when: when_read(crate::visits::last_read_under(&place), now),
+                                    when: when_read(crate::visits::last_read_under(&Location::from(&place)), now),
                                     on_pick: move |place: Location| {
-                                        let Location::Local(place) = place;
-                                        state.add_root(&place)
+                                        if let Some(place) = crate::sources::local_path(&place) {
+                                            state.add_root(place);
+                                        }
                                     },
                                 }
                             }

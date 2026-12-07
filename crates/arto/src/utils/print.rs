@@ -196,11 +196,14 @@ mod macos {
 
             // The job title becomes the default file name for "Save as PDF"
             // (without it, every PDF would be suggested as "Arto.pdf").
-            let stem = file.as_ref().and_then(|location| match location {
-                Location::Local(path) => path
-                    .file_stem()
-                    .map(|stem| stem.to_string_lossy().into_owned()),
-            });
+            let stem =
+                file.as_ref()
+                    .and_then(|location| match crate::sources::local_path(location) {
+                        Some(path) => path
+                            .file_stem()
+                            .map(|stem| stem.to_string_lossy().into_owned()),
+                        None => crate::sources::name(location),
+                    });
             if let Some(stem) = stem {
                 let title = NSString::from_str(&stem);
                 operation.setJobTitle(Some(&title));

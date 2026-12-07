@@ -38,8 +38,9 @@ pub fn activate_palette_row(mut state: AppState, index: usize) {
         Some(crate::components::palette::Row::Starred(location)) => state.open_file(location),
         Some(crate::components::palette::Row::File(location)) => state.open_file(location),
         Some(crate::components::palette::Row::Place(location)) => {
-            let Location::Local(path) = location;
-            state.add_root(&path)
+            if let Some(path) = crate::sources::local_path(&location) {
+                state.add_root(path);
+            }
         }
         Some(crate::components::palette::Row::Command(action)) => dispatch_action(&action, state),
         None => {}

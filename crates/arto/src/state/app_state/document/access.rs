@@ -29,6 +29,7 @@ impl AppState {
         F: FnOnce(&mut Document),
     {
         update_fn(&mut self.document.write());
+        *self.document_revision.write() += 1;
     }
 
     /// Read the document again from disk.

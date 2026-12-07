@@ -50,7 +50,9 @@ pub fn RowActions(
 ) -> Element {
     let mut state = use_context::<AppState>();
     let mut copied = use_signal(|| false);
-    let Location::Local(path) = location.clone();
+    // Going up, standing in a folder and copying a path are for what is on
+    // this disk; forgetting and starring are for any document.
+    let path = crate::sources::local_path(&location).map(std::path::Path::to_path_buf);
 
     rsx! {
         div {
@@ -61,7 +63,7 @@ pub fn RowActions(
             // folder becomes its parent. A single arrow that changed the group
             // below the one it was drawn in left the row it was pressed on
             // sitting exactly where it was.
-            if root && path.parent().is_some() {
+            if let Some(path) = path.as_ref().filter(|path| root && path.parent().is_some()) {
                 button {
                     class: "left-sidebar-row-action",
                     title: if place { t!("sidebar.row_actions.move_place_up").to_string() } else { t!("sidebar.row_actions.go_up").to_string() },
@@ -76,7 +78,7 @@ pub fn RowActions(
                 }
             }
 
-            if rootable {
+            if let Some(path) = path.as_ref().filter(|_| rootable) {
                 button {
                     class: "left-sidebar-row-action",
                     title: t!("sidebar.row_actions.make_root").to_string(),
@@ -91,12 +93,12 @@ pub fn RowActions(
                 }
             }
 
+            if let Some(path) = path.clone() {
             button {
                 class: "left-sidebar-row-action",
                 class: if copied() { "copied" },
                 title: t!("sidebar.row_actions.copy_path").to_string(),
                 onclick: {
-                    let path = path.clone();
                     move |evt: Event<MouseData>| {
                         evt.stop_propagation();
                         crate::utils::clipboard::copy_text(path.to_string_lossy());
@@ -111,6 +113,7 @@ pub fn RowActions(
                     name: if copied() { IconName::Check } else { IconName::Copy },
                     size: 12,
                 }
+            }
             }
 
             // Nothing is lost by forgetting a row — reading the document

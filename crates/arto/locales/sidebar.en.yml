@@ -26,7 +26,7 @@ sidebar:
     add_folder: "Add folder…"
     change_folder: "Change this window's folder"
     no_folder: "Not in a folder yet"
-    unknown: "Unknown"
+    loading: "Loading…"
   links:
     heading: "Linked from"
     open_document: "Open a document to see what links to it"

@@ -16,7 +16,7 @@ pub use arto_markdown::{
 
 use crate::config::CONFIG;
 use anyhow::Result;
-use std::path::Path;
+use arto_types::Location;
 
 /// The user's rendering preferences, copied out so the config lock is not
 /// held while rendering.
@@ -43,14 +43,17 @@ pub struct Rendered {
     pub reading: ReadingProfile,
 }
 
-/// Render Markdown to HTML with TOC information, honoring the user's
-/// rendering preferences.
-pub fn render_to_html_with_toc(
-    markdown: impl AsRef<str>,
-    base_path: impl AsRef<Path>,
-) -> Result<Rendered> {
-    let rendered = arto_markdown::render_to_html_with_toc(markdown, base_path, &render_options())?;
-    crate::assets::images::register(rendered.images);
+/// Render the Markdown of the document at `document` to HTML with TOC
+/// information, honoring the user's rendering preferences. The files it
+/// names are its source's ([`crate::sources::render_base`]).
+pub fn render_to_html_with_toc(markdown: impl AsRef<str>, document: &Location) -> Result<Rendered> {
+    let base = crate::sources::render_base(document);
+    let rendered = arto_markdown::Renderer::new(base.files).render_to_html_with_toc(
+        markdown,
+        &base.path,
+        &render_options(),
+    )?;
+    crate::assets::images::register(document, rendered.images);
     Ok(Rendered {
         html: rendered.html,
         headings: rendered.headings,
@@ -82,7 +85,7 @@ pub fn block_content(
     arto_markdown::block_content(source.as_ref(), kind, range, until, &render_options())
 }
 
-/// Render Markdown that was not read from the document at `base_path` —
+/// Render Markdown that was not read from the document at `document` —
 /// what a lens answered — serving its images like the document's own.
 ///
 /// Raw HTML is escaped, whatever the reader allows their documents: an
@@ -92,10 +95,14 @@ pub fn block_content(
 /// character references — which would carry what the model read to whoever
 /// it names. A document's `<kbd>` shows as written in its translation; that
 /// is the price of not trusting the model's markup.
-pub fn render_detached(markdown: impl AsRef<str>, base_path: impl AsRef<Path>) -> Result<String> {
-    let rendered =
-        arto_markdown::render_detached(markdown, base_path, &detached_options(render_options()))?;
-    crate::assets::images::register(rendered.images);
+pub fn render_detached(markdown: impl AsRef<str>, document: &Location) -> Result<String> {
+    let base = crate::sources::render_base(document);
+    let rendered = arto_markdown::Renderer::new(base.files).render_detached(
+        markdown,
+        &base.path,
+        &detached_options(render_options()),
+    )?;
+    crate::assets::images::register(document, rendered.images);
     Ok(rendered.html)
 }
 
@@ -115,17 +122,19 @@ pub fn preview_options() -> RenderOptions {
     render_options()
 }
 
-/// Render the document at `path` to be shown on another document's page,
+/// Render the document at `document` to be shown on another document's page,
 /// with `options` from [`preview_options`]: heading ids kept, local images
 /// served like the document's own and nothing fetched from elsewhere, and
 /// links rebased so that they name what they named in their own document.
 pub fn render_preview(
     markdown: impl AsRef<str>,
-    path: impl AsRef<Path>,
+    document: &Location,
     options: &RenderOptions,
 ) -> Result<String> {
-    let rendered = arto_markdown::render_preview(markdown, path, options)?;
-    crate::assets::images::register(rendered.images);
+    let base = crate::sources::render_base(document);
+    let rendered =
+        arto_markdown::Renderer::new(base.files).render_preview(markdown, &base.path, options)?;
+    crate::assets::images::register(document, rendered.images);
     Ok(rendered.html)
 }
 
