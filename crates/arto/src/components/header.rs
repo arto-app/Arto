@@ -19,6 +19,8 @@ pub fn Header() -> Element {
 
     let mut is_menu_open = use_signal(|| false);
 
+    let names_learned = crate::components::document_name::use_names_learned();
+    let _ = names_learned();
     let document = state.document();
     let location = document.location().cloned();
     let file = document.display_name();
@@ -38,7 +40,7 @@ pub fn Header() -> Element {
         // Set reloading state
         is_reloading_write.set(true);
 
-        state.reload_document();
+        state.reload_document_afresh();
 
         // Reset reloading state after animation
         spawn(async move {
@@ -101,10 +103,13 @@ pub fn Header() -> Element {
                         button {
                             class: "nav-button copy-button",
                             class: if *is_copied.read() { "copied" },
-                            title: t!("header.copy_full_path").to_string(),
+                            title: if crate::sources::local_path(&location).is_none() && crate::sources::url(&location).is_some() { t!("header.copy_link").to_string() } else { t!("header.copy_full_path").to_string() },
                             onclick: {
+                                // A file's path, or else the page its source
+                                // shows it on, or else where Arto names it.
                                 let path_str = crate::sources::local_path(&location)
                                     .map(|path| path.to_string_lossy().to_string())
+                                    .or_else(|| crate::sources::url(&location))
                                     .unwrap_or_else(|| location.to_string());
                                 move |_| {
                                     crate::utils::clipboard::copy_text(&path_str);

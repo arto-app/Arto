@@ -50,9 +50,19 @@ pub fn RowActions(
 ) -> Element {
     let mut state = use_context::<AppState>();
     let mut copied = use_signal(|| false);
-    // Going up, standing in a folder and copying a path are for what is on
-    // this disk; forgetting and starring are for any document.
+    // Going up and standing in a folder are for what is on this disk;
+    // forgetting and starring are for any document.
     let path = crate::sources::local_path(&location).map(std::path::Path::to_path_buf);
+    let url = crate::sources::url(&location);
+    // A file's path, or else the page its source shows it on.
+    let copied_text = match (&path, &url) {
+        (Some(path), _) => Some((
+            path.to_string_lossy().into_owned(),
+            t!("sidebar.row_actions.copy_path").to_string(),
+        )),
+        (None, Some(url)) => Some((url.clone(), t!("sidebar.row_actions.copy_link").to_string())),
+        (None, None) => None,
+    };
 
     rsx! {
         div {
@@ -93,15 +103,27 @@ pub fn RowActions(
                 }
             }
 
-            if let Some(path) = path.clone() {
+            if let Some(url) = url {
+                button {
+                    class: "left-sidebar-row-action",
+                    title: t!("sidebar.row_actions.open_in_browser").to_string(),
+                    onclick: move |evt: Event<MouseData>| {
+                        evt.stop_propagation();
+                        crate::utils::file_operations::open_in_browser(&url);
+                    },
+                    Icon { name: IconName::ExternalLink, size: 12 }
+                }
+            }
+
+            if let Some((text, title)) = copied_text {
             button {
                 class: "left-sidebar-row-action",
                 class: if copied() { "copied" },
-                title: t!("sidebar.row_actions.copy_path").to_string(),
+                title,
                 onclick: {
                     move |evt: Event<MouseData>| {
                         evt.stop_propagation();
-                        crate::utils::clipboard::copy_text(path.to_string_lossy());
+                        crate::utils::clipboard::copy_text(&text);
                         copied.set(true);
                         spawn(async move {
                             tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;

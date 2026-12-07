@@ -202,6 +202,8 @@ pub fn SidebarContextMenu(
     on_toggle_bookmark: EventHandler<()>,
     on_copy_path: EventHandler<()>,
     on_reveal_in_finder: EventHandler<()>,
+    on_open_in_browser: EventHandler<()>,
+    on_copy_link: EventHandler<()>,
     on_reload: EventHandler<()>,
 ) -> Element {
     let shortcut = |action| shortcut_hint_for_context_action(KeyContext::Sidebar, action);
@@ -211,6 +213,7 @@ pub fn SidebarContextMenu(
     // Going up, standing in a folder, copying its path and showing it in
     // the Finder are for what is on this disk; the rest is for any row.
     let path = crate::sources::local_path(&location);
+    let has_url = crate::sources::url(&location).is_some();
 
     // Dynamic labels based on item kind
     let open_label = if is_file {
@@ -315,6 +318,22 @@ pub fn SidebarContextMenu(
                 shortcut: shortcut("file.reveal_in_finder"),
                 icon: Some(IconName::Folder),
                 on_click: move |_| on_reveal_in_finder.call(()),
+            }
+
+            ContextMenuSeparator {}
+            }
+
+            if has_url {
+            ContextMenuItem {
+                label: t!("sidebar.context_menu.open_in_browser").to_string(),
+                icon: Some(IconName::ExternalLink),
+                on_click: move |_| on_open_in_browser.call(()),
+            }
+
+            ContextMenuItem {
+                label: t!("sidebar.context_menu.copy_link").to_string(),
+                icon: Some(IconName::Link),
+                on_click: move |_| on_copy_link.call(()),
             }
 
             ContextMenuSeparator {}
@@ -426,13 +445,38 @@ pub fn SidebarContextMenuHost() -> Element {
         }
     };
 
+    let handle_open_in_browser = {
+        let location = location.clone();
+        move |_| {
+            if let Some(url) = crate::sources::url(&location) {
+                file_operations::open_in_browser(&url);
+            }
+            state.close_sidebar_context_menu();
+        }
+    };
+
+    let handle_copy_link = {
+        let location = location.clone();
+        move |_| {
+            if let Some(url) = crate::sources::url(&location) {
+                crate::utils::clipboard::copy_text(url);
+            }
+            state.close_sidebar_context_menu();
+        }
+    };
+
     let handle_reveal_in_finder = guarded_file(state, location.clone(), |_, path| {
         file_operations::reveal_in_finder(path)
     });
 
-    let handle_reload = move |_| {
-        state.bump_sidebar_refresh();
-        state.close_sidebar_context_menu();
+    let handle_reload = {
+        let location = location.clone();
+        move |_| {
+            // Drawing again alone would answer from what the source holds.
+            crate::sources::refresh(&location);
+            state.bump_sidebar_refresh();
+            state.close_sidebar_context_menu();
+        }
     };
 
     let handle_toggle_bookmark = {
@@ -459,6 +503,8 @@ pub fn SidebarContextMenuHost() -> Element {
             on_toggle_bookmark: handle_toggle_bookmark,
             on_copy_path: handle_copy_path,
             on_reveal_in_finder: handle_reveal_in_finder,
+            on_open_in_browser: handle_open_in_browser,
+            on_copy_link: handle_copy_link,
             on_reload: handle_reload,
         }
     }

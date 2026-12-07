@@ -26,7 +26,7 @@ use arto_types::Location;
 /// and once in the document the WebView parses, and a page of screenshots
 /// pays that on every re-render. `arto page` and Quick Look still inline,
 /// having nothing to serve from.
-fn render_options() -> RenderOptions {
+pub(crate) fn render_options() -> RenderOptions {
     RenderOptions {
         images: ImageResolution::Deferred {
             base_url: crate::assets::image_base_url(),

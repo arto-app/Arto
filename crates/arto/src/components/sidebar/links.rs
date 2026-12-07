@@ -31,6 +31,32 @@ fn ensure(state: &AppState) {
     }
 }
 
+/// Why the face has no list to show.
+#[derive(Debug, PartialEq)]
+enum Empty {
+    OpenDocument,
+    /// The document's source does not offer backlinks, so no folder opened
+    /// would bring any.
+    NotLookedFor,
+    OpenFolder,
+    Scanning,
+    NoneFound,
+}
+
+/// What stands in for the list: from whether a document is open and its
+/// source looks for links (`backlinks`), whether there is a folder to look
+/// in (`scoped`), and whether the search has answered and found any.
+fn empty(backlinks: Option<bool>, scoped: bool, found_any: Option<bool>) -> Option<Empty> {
+    match (backlinks, scoped, found_any) {
+        (None, _, _) => Some(Empty::OpenDocument),
+        (Some(false), _, _) => Some(Empty::NotLookedFor),
+        (Some(true), false, _) => Some(Empty::OpenFolder),
+        (Some(true), true, None) => Some(Empty::Scanning),
+        (Some(true), true, Some(false)) => Some(Empty::NoneFound),
+        (Some(true), true, Some(true)) => None,
+    }
+}
+
 #[component]
 pub fn LinksFace() -> Element {
     let state = use_context::<AppState>();
@@ -70,17 +96,20 @@ pub fn LinksFace() -> Element {
     } else {
         None
     };
-    let empty = match (&scope, &found) {
-        (None, _) if state.current_location().is_none() => {
-            Some(t!("sidebar.links.open_document").to_string())
-        }
-        (None, _) => Some(t!("sidebar.links.open_folder").to_string()),
-        (Some(_), None) => Some(t!("sidebar.links.scanning").to_string()),
-        (Some(_), Some(found)) if found.sources.is_empty() => {
-            Some(t!("sidebar.links.none").to_string())
-        }
-        _ => None,
-    };
+    let empty = empty(
+        state
+            .current_location()
+            .map(|current| crate::sources::capabilities(&current).backlinks),
+        scope.is_some(),
+        found.as_ref().map(|found| !found.sources.is_empty()),
+    )
+    .map(|empty| match empty {
+        Empty::OpenDocument => t!("sidebar.links.open_document").to_string(),
+        Empty::NotLookedFor => t!("sidebar.links.not_looked_for").to_string(),
+        Empty::OpenFolder => t!("sidebar.links.open_folder").to_string(),
+        Empty::Scanning => t!("sidebar.links.scanning").to_string(),
+        Empty::NoneFound => t!("sidebar.links.none").to_string(),
+    });
 
     rsx! {
         div {

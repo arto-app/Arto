@@ -204,6 +204,7 @@ dependencies = [
  "anyhow",
  "arboard",
  "arto-config",
+ "arto-driver",
  "arto-keybindings",
  "arto-lsp",
  "arto-markdown",
@@ -373,6 +374,7 @@ dependencies = [
 name = "arto-types"
 version = "0.0.0"
 dependencies = [
+ "percent-encoding",
  "schemars",
  "serde",
  "serde_json",

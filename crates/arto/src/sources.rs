@@ -23,6 +23,7 @@
 //!   path to copy, a folder to stand in.
 
 pub mod disk;
+pub mod mount;
 
 #[cfg(test)]
 pub(crate) use disk::search_listing;
@@ -30,6 +31,7 @@ pub(crate) use disk::search_listing;
 use crate::state::Unreadable;
 use crate::watcher::{Changes, Watch, WatcherError};
 use arto_types::Location;
+use std::collections::HashSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -152,6 +154,10 @@ pub struct Capabilities {
     pub backlinks: bool,
     /// Everything the source holds can be searched by name.
     pub search: bool,
+    /// What it gives may be kept on this disk — a copy of a document's
+    /// text, what a lens answered about it. A source whose documents must
+    /// stay where they are says no, and they are kept in memory only.
+    pub persist_text: bool,
 }
 
 /// What tells a component that something it shows changed in its source.
@@ -162,7 +168,7 @@ pub enum Subscription {
     Listing(Watch<Vec<PathBuf>>),
     /// A source's word on [`announce`], about `at`.
     Announced {
-        changes: broadcast::Receiver<Location>,
+        changes: broadcast::Receiver<Option<Location>>,
         at: Location,
     },
 }
@@ -176,7 +182,10 @@ impl Changes for Subscription {
             Self::Listing(watch) => watch.recv().await.map(|_| ()),
             Self::Announced { changes, at } => loop {
                 match changes.recv().await {
-                    Ok(changed) if changed == *at => return Some(()),
+                    // `None` is anything at all.
+                    Ok(changed) if changed.as_ref().is_none_or(|changed| changed == at) => {
+                        return Some(())
+                    }
                     Ok(_) => {}
                     // What was missed may have been this one.
                     Err(broadcast::error::RecvError::Lagged(_)) => return Some(()),
@@ -187,14 +196,32 @@ impl Changes for Subscription {
     }
 }
 
-static ANNOUNCED: LazyLock<broadcast::Sender<Location>> =
+static ANNOUNCED: LazyLock<broadcast::Sender<Option<Location>>> =
     LazyLock::new(|| broadcast::channel(64).0);
+
+static NAMES: LazyLock<broadcast::Sender<()>> = LazyLock::new(|| broadcast::channel(16).0);
+
+/// Say that anything a source answered may have changed.
+pub fn announce_everything() {
+    let _ = ANNOUNCED.send(None);
+}
+
+/// Say that the names a source gives its documents may have changed — it
+/// learned a title — so whatever draws names draws them again.
+pub fn announce_names() {
+    let _ = NAMES.send(());
+}
+
+/// Told whenever [`announce_names`] is.
+pub fn names_changed() -> broadcast::Receiver<()> {
+    NAMES.subscribe()
+}
 
 /// Say that what a source answered for `location` — a listing, a document —
 /// changed or has arrived, to whoever holds a [`Subscription::Announced`]
 /// on it.
 pub fn announce(location: Location) {
-    let _ = ANNOUNCED.send(location);
+    let _ = ANNOUNCED.send(Some(location));
 }
 
 /// A subscription to what [`announce`] says about `at`.
@@ -212,6 +239,10 @@ pub trait Source: Send + Sync {
     /// The file `location` is, for what only a file on this machine has.
     fn local_path<'a>(&self, location: &'a Location) -> Option<&'a Path>;
 
+    /// Where the source itself shows `location` in a browser, when it has
+    /// such a page.
+    fn url(&self, location: &Location) -> Option<String>;
+
     /// What `location` is, or `None` when the source has nothing there.
     fn kind(&self, location: &Location) -> Option<ItemKind>;
 
@@ -220,6 +251,11 @@ pub trait Source: Send + Sync {
 
     /// The container `location` is in.
     fn parent(&self, location: &Location) -> Option<Location>;
+
+    /// The names from `root`, its own first, down to the container that
+    /// holds `location`: where a document is, as the reader reached it.
+    /// `None` when `location` is not under `root`.
+    fn trail(&self, root: &Location, location: &Location) -> Option<Vec<String>>;
 
     /// `location` as the source spells it, which is how the lists that hold
     /// documents keep it.
@@ -276,6 +312,11 @@ pub trait Source: Send + Sync {
 
     /// Told whenever a search has found more.
     fn search_changes(&self) -> broadcast::Receiver<()>;
+
+    /// Drop what the source holds for `location` — its text, its listing,
+    /// a failure to reach it — so the next ask goes to the source itself:
+    /// what the reader means by reloading.
+    fn refresh(&self, location: &Location);
 }
 
 /// A root a source puts in the panel of its own accord, beside the folders
@@ -293,14 +334,19 @@ pub struct ExtraRoot {
 /// The roots sources put in the panel. The disk puts none: its folders are
 /// the reader's to keep.
 pub fn extra_roots() -> Vec<ExtraRoot> {
-    Vec::new()
+    mount::extra_roots()
 }
 
 /// The source `location` belongs to — the one place that decides.
 pub fn source_of(location: &Location) -> &'static dyn Source {
     match location {
         Location::Local(_) => &disk::Disk,
+        Location::Remote(_) => &*mount::MOUNT,
     }
+}
+
+pub fn refresh(location: &Location) {
+    source_of(location).refresh(location);
 }
 
 pub fn capabilities(location: &Location) -> Capabilities {
@@ -309,6 +355,10 @@ pub fn capabilities(location: &Location) -> Capabilities {
 
 pub fn local_path(location: &Location) -> Option<&Path> {
     source_of(location).local_path(location)
+}
+
+pub fn url(location: &Location) -> Option<String> {
+    source_of(location).url(location)
 }
 
 pub fn kind(location: &Location) -> Option<ItemKind> {
@@ -323,9 +373,33 @@ pub fn parent(location: &Location) -> Option<Location> {
     source_of(location).parent(location)
 }
 
+pub fn trail(root: &Location, location: &Location) -> Option<Vec<String>> {
+    source_of(location).trail(root, location)
+}
+
+/// `location` and the containers above it, nearest first.
+pub fn ancestors(location: &Location) -> impl Iterator<Item = Location> {
+    up_from(location.clone(), parent)
+}
+
+/// `start` and what holds it, up to the top, each once: a source whose
+/// documents moved may for a while say two containers hold each other, and
+/// a walk up them would otherwise never end.
+pub(crate) fn up_from(
+    start: Location,
+    parent: impl Fn(&Location) -> Option<Location>,
+) -> impl Iterator<Item = Location> {
+    let mut seen = HashSet::new();
+    std::iter::successors(Some(start), move |at| parent(at))
+        .take_while(move |at| seen.insert(at.clone()))
+}
+
 /// Whether `location` is `ancestor` or under it.
+///
+/// The two may be one document spelled two ways — a mount's row and the
+/// key its top goes by — which no walk up the parents shows.
 pub fn is_within(location: &Location, ancestor: &Location) -> bool {
-    std::iter::successors(Some(location.clone()), parent).any(|at| at == *ancestor)
+    ancestors(location).any(|at| at == *ancestor) || canonical(location) == canonical(ancestor)
 }
 
 pub fn true_location(location: &Location) -> Location {
@@ -401,6 +475,7 @@ mod tests {
         assert_eq!(name(&file), Some("a.md".to_string()));
         assert_eq!(parent(&file), Some(Location::from(dir.path())));
         assert_eq!(capabilities(&file), disk::CAPABILITIES);
+        assert_eq!(url(&file), None);
     }
 
     #[test]
@@ -433,6 +508,22 @@ mod tests {
         assert!(ItemKind::Both.is_document() && ItemKind::Both.is_container());
         assert!(!ItemKind::Document.is_container());
         assert!(!ItemKind::Container.is_document());
+    }
+
+    #[test]
+    fn a_walk_up_containers_that_hold_each_other_ends() {
+        let at = |path: &str| Location::from(Path::new(path));
+        let parent = |location: &Location| {
+            Some(if *location == at("/a") {
+                at("/b")
+            } else {
+                at("/a")
+            })
+        };
+
+        let walked: Vec<Location> = up_from(at("/doc.md"), parent).collect();
+
+        assert_eq!(walked, [at("/doc.md"), at("/a"), at("/b")]);
     }
 
     #[test]

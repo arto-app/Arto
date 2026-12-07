@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use crate::components::popover::Popover;
 use dioxus::prelude::*;
 use rust_i18n::t;
@@ -43,15 +41,21 @@ pub fn Breadcrumb(label: String) -> Element {
     // The folders between the root the document was reached through and the
     // document itself. It truncates from the left, so what survives at any
     // width is the part nearest the name.
+    // The deepest root holding the document has the shortest trail: with a
+    // repository and one of its folders both open, a document in the folder
+    // belongs to the narrower of the two.
     let prefix = current
         .as_ref()
         .and_then(|location| {
-            let file = crate::sources::local_path(location)?;
-            let sidebar = state.sidebar.read();
-            let root = sidebar.roots.covering(file)?;
-            let parent = file.parent()?;
-            Some(trail(root, parent))
+            state
+                .sidebar
+                .read()
+                .tree_roots()
+                .into_iter()
+                .filter_map(|(_, root)| crate::sources::trail(&root, location))
+                .min_by_key(Vec::len)
         })
+        .map(|names| trail(&names))
         .unwrap_or_default();
     let rows: Vec<Visit> = {
         let visits = VISITS.read();
@@ -145,24 +149,11 @@ pub fn Breadcrumb(label: String) -> Element {
     }
 }
 
-/// The folders from `root` down to `parent`, as `arto / docs /`.
+/// The names from the root down to the document's folder, as `arto / docs /`.
 ///
 /// The root's own name leads, because knowing which of several roots the
 /// document came from is the question the trail actually answers.
-fn trail(root: &Path, parent: &Path) -> String {
-    let root_name = root
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| root.to_string_lossy().into_owned());
-
-    let mut names = vec![root_name];
-    if let Ok(rest) = parent.strip_prefix(root) {
-        names.extend(
-            rest.components()
-                .map(|part| part.as_os_str().to_string_lossy().into_owned()),
-        );
-    }
-
+fn trail(names: &[String]) -> String {
     // The trailing separator ends the string with neutral characters, and the
     // element they land in is `direction: rtl` so that it truncates from the
     // left. Bidi resolves trailing neutrals to the paragraph's direction,
@@ -175,27 +166,15 @@ fn trail(root: &Path, parent: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     #[test]
-    fn the_trail_starts_at_the_root_it_came_from() {
-        let root = PathBuf::from("/home/reader/arto");
-        let parent = PathBuf::from("/home/reader/arto/docs/design");
-        assert_eq!(trail(&root, &parent), "arto / docs / design / \u{200e}");
+    fn the_trail_reads_from_the_root_down_and_ends_in_a_separator() {
+        let names = ["arto", "docs", "design"].map(String::from);
+        assert_eq!(trail(&names), "arto / docs / design / \u{200e}");
     }
 
     #[test]
     fn a_document_in_the_root_names_only_the_root() {
-        let root = PathBuf::from("/home/reader/arto");
-        assert_eq!(trail(&root, &root), "arto / \u{200e}");
-    }
-
-    #[test]
-    fn a_parent_outside_the_root_still_names_the_root() {
-        // `covering` only hands over a root the file is under, so this is a
-        // defensive case rather than one the app reaches.
-        let root = PathBuf::from("/home/reader/arto");
-        let parent = PathBuf::from("/elsewhere");
-        assert_eq!(trail(&root, &parent), "arto / \u{200e}");
+        assert_eq!(trail(&["arto".to_string()]), "arto / \u{200e}");
     }
 }

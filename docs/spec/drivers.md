@@ -95,7 +95,9 @@ document.
 
 ### `source/resolve`
 
-A link in a document that is not a URL is resolved by the driver:
+A relative link to a Markdown document — a target ending in `.md` — is
+resolved by the driver, as written. Other relative links in a mounted
+document are not followed.
 
 ```json
 {"from": "Xk2c9", "target": "Setup.md"}

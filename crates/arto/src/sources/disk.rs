@@ -8,6 +8,7 @@ use super::{
 use crate::fuzzy::{best, Query};
 use crate::state::Unreadable;
 use crate::utils::file::is_markdown_file;
+use crate::utils::paths::canonical_key;
 use crate::watcher::{WatcherError, FILE_WATCHER};
 use arto_types::Location;
 use std::cmp::Ordering;
@@ -24,6 +25,8 @@ pub struct Disk;
 fn path_of(location: &Location) -> &Path {
     match location {
         Location::Local(path) => path,
+        // Never asked of the disk; a path that names nothing answers it.
+        Location::Remote(_) => Path::new(""),
     }
 }
 
@@ -36,6 +39,10 @@ impl Source for Disk {
         Some(path_of(location))
     }
 
+    fn url(&self, _: &Location) -> Option<String> {
+        None
+    }
+
     fn kind(&self, location: &Location) -> Option<ItemKind> {
         kind(path_of(location))
     }
@@ -46,6 +53,30 @@ impl Source for Disk {
 
     fn parent(&self, location: &Location) -> Option<Location> {
         path_of(location).parent().map(Location::from)
+    }
+
+    // A folder is matched however it is spelled, and named as it is.
+    fn trail(&self, root: &Location, location: &Location) -> Option<Vec<String>> {
+        let root = match root {
+            Location::Local(root) => root,
+            Location::Remote(_) => return None,
+        };
+        let parent = path_of(location).parent()?;
+        let below = canonical_key(parent)
+            .strip_prefix(canonical_key(root))
+            .ok()?
+            .components()
+            .count();
+        let mut names = vec![name(root).unwrap_or_else(|| root.to_string_lossy().into_owned())];
+        let mut folders: Vec<String> = parent
+            .components()
+            .rev()
+            .take(below)
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        folders.reverse();
+        names.extend(folders);
+        Some(names)
     }
 
     fn true_location(&self, location: &Location) -> Location {
@@ -134,6 +165,9 @@ impl Source for Disk {
     fn search_changes(&self) -> broadcast::Receiver<()> {
         crate::files::FILES_CHANGED.subscribe()
     }
+
+    // A file is read afresh every time; nothing is held to drop.
+    fn refresh(&self, _: &Location) {}
 }
 
 /// A file on this machine can be shown in the Finder, ticked, and is in a
@@ -142,6 +176,7 @@ pub(super) const CAPABILITIES: Capabilities = Capabilities {
     write_tasks: true,
     backlinks: true,
     search: true,
+    persist_text: true,
 };
 
 fn kind(path: &Path) -> Option<ItemKind> {
@@ -329,6 +364,37 @@ mod tests {
             .cloned()
             .map(|item| (item.name, item.kind, item.markdown))
             .collect()
+    }
+
+    #[test]
+    fn the_trail_names_the_root_then_the_folders_down_to_the_document() {
+        let at = |path: &str| Location::from(Path::new(path));
+
+        assert_eq!(
+            Disk.trail(
+                &at("/home/reader/arto"),
+                &at("/home/reader/arto/docs/design/a.md")
+            ),
+            Some(vec!["arto".into(), "docs".into(), "design".into()])
+        );
+        assert_eq!(
+            Disk.trail(&at("/home/reader/arto"), &at("/home/reader/arto/a.md")),
+            Some(vec!["arto".into()])
+        );
+        assert_eq!(
+            Disk.trail(&at("/home/reader/arto"), &at("/elsewhere/a.md")),
+            None
+        );
+    }
+
+    #[test]
+    fn the_trail_finds_a_root_however_it_is_spelled() {
+        let at = |path: &str| Location::from(Path::new(path));
+
+        assert_eq!(
+            Disk.trail(&at("/w/arto/../arto"), &at("/w/arto/docs/a.md")),
+            Some(vec!["arto".into(), "docs".into()])
+        );
     }
 
     #[test]

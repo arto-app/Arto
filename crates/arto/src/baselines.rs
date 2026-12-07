@@ -21,6 +21,7 @@ use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
@@ -95,6 +96,11 @@ pub(crate) struct Store {
     root: PathBuf,
     max_bytes: u64,
     max_document_bytes: usize,
+    /// Whether a document's text may be kept on this disk; a source that
+    /// says no has its versions kept in `in_memory` alone, for as long as
+    /// the app runs.
+    persists: fn(&Location) -> bool,
+    in_memory: parking_lot::Mutex<HashMap<Location, Baseline>>,
 }
 
 impl Store {
@@ -103,12 +109,17 @@ impl Store {
             root,
             max_bytes,
             max_document_bytes,
+            persists: |document| crate::sources::capabilities(document).persist_text,
+            in_memory: parking_lot::Mutex::new(HashMap::new()),
         }
     }
 
     /// The version of `document` last read, or `None` when there is none or
     /// it cannot be read.
     pub(crate) fn load(&self, document: &Location) -> Option<Baseline> {
+        if !(self.persists)(document) {
+            return self.in_memory.lock().get(document).cloned();
+        }
         let path = self.file(document);
         let file = fs::File::open(&path).ok()?;
         let mut json = Vec::new();
@@ -170,6 +181,12 @@ impl Store {
     }
 
     fn keep(&self, baseline: &Baseline) -> io::Result<()> {
+        if !(self.persists)(&baseline.location) {
+            let mut in_memory = self.in_memory.lock();
+            in_memory.insert(baseline.location.clone(), baseline.clone());
+            evict_in_memory(&mut in_memory, self.max_bytes);
+            return Ok(());
+        }
         let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
         gzip.write_all(&serde_json::to_vec(baseline)?)?;
         let path = self.file(&baseline.location);
@@ -208,6 +225,10 @@ impl Store {
     }
 
     fn forget(&self, document: &Location) {
+        if !(self.persists)(document) {
+            self.in_memory.lock().remove(document);
+            return;
+        }
         if let Err(error) = fs::remove_file(self.file(document)) {
             if error.kind() != io::ErrorKind::NotFound {
                 tracing::warn!(%error, %document, "the version last read was not deleted");
@@ -218,6 +239,27 @@ impl Store {
     fn file(&self, document: &Location) -> PathBuf {
         self.root
             .join(record_file_name(&[&document.to_string()], "json.gz"))
+    }
+}
+
+/// Let the versions read longest ago go until the rest are within
+/// `max_bytes`.
+fn evict_in_memory(in_memory: &mut HashMap<Location, Baseline>, max_bytes: u64) {
+    let mut total: u64 = in_memory
+        .values()
+        .map(|kept| kept.source.len() as u64)
+        .sum();
+    while total > max_bytes {
+        let Some(oldest) = in_memory
+            .iter()
+            .min_by_key(|(_, kept)| kept.read_at)
+            .map(|(at, _)| at.clone())
+        else {
+            return;
+        };
+        if let Some(gone) = in_memory.remove(&oldest) {
+            total -= gone.source.len() as u64;
+        }
     }
 }
 
@@ -292,6 +334,27 @@ mod tests {
         assert_eq!(baseline.source, "# 読む\n");
         assert_eq!(baseline.location, local(DOC));
         assert!(store(&dir).load(&local("/notes/b.md")).is_none());
+    }
+
+    #[test]
+    fn a_document_whose_source_keeps_no_text_on_disk_is_kept_in_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store {
+            persists: |_| false,
+            ..store(&dir)
+        };
+
+        assert!(store.advance(&local(DOC), "# FAQ\n").unwrap());
+
+        assert_eq!(store.load(&local(DOC)).unwrap().source, "# FAQ\n");
+        assert_eq!(
+            store
+                .compare(&local(DOC), "# FAQ\nmore\n", false)
+                .changes
+                .len(),
+            1
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]

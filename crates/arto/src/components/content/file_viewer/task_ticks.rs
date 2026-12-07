@@ -165,6 +165,7 @@ mod tests {
             write_tasks,
             backlinks: false,
             search: false,
+            persist_text: false,
         }
     }
 

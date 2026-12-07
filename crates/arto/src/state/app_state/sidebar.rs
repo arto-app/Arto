@@ -206,10 +206,8 @@ impl Sidebar {
     /// document opens the way down to it rather than only selecting it. The
     /// way is the one the source says `target` is in.
     pub fn expand_towards(&mut self, group: Group, root: &Location, target: &Location) {
-        let mut current = crate::sources::parent(target);
-        while let Some(row) = current {
+        for row in crate::sources::ancestors(target).skip(1) {
             let reached = row == *root;
-            current = crate::sources::parent(&row);
             self.expanded_dirs.insert((group, root.clone(), row));
             if reached {
                 break;
