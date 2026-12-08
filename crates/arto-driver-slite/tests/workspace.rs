@@ -136,6 +136,26 @@ fn quiet() -> Value {
 }
 
 #[test]
+fn a_source_without_extra_settings_connects_with_slite_defaults() {
+    for settings in [Value::Null, json!({})] {
+        let client = connect(Arc::new(workspace()));
+        let root = client.initialize(settings).unwrap().root;
+        assert_eq!(root.title, "Acme");
+        assert_eq!(client.children(&root.key).unwrap().len(), 2);
+        client.exit();
+    }
+}
+
+#[test]
+fn malformed_settings_are_not_silently_replaced_with_defaults() {
+    for settings in [json!("invalid"), json!({"pollSeconds": "never"})] {
+        let client = connect(Arc::new(workspace()));
+        assert!(client.initialize(settings).is_err());
+        client.exit();
+    }
+}
+
+#[test]
 fn the_workspace_is_its_channels_and_their_notes() {
     let client = connect(Arc::new(workspace()));
 

@@ -167,8 +167,9 @@ impl Driver for SliteDriver {
         settings: Value,
         notifier: Notifier,
     ) -> Result<InitializeResult, DriverError> {
-        let settings: Settings = serde_json::from_value(settings)
-            .map_err(|error| DriverError::failed(format!("the mount's settings: {error}")))?;
+        let settings = serde_json::from_value::<Option<Settings>>(settings)
+            .map_err(|error| DriverError::failed(format!("the mount's settings: {error}")))?
+            .unwrap_or_default();
         // Kept only once Slite accepts it, so an initialize tried again after
         // a refusal reads the key afresh.
         let api: Arc<dyn Api> = match &self.given {
