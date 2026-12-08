@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@arto-app/markdown':
-        specifier: ^0.50.0
-        version: 0.50.0
+        specifier: ^0.50.1
+        version: 0.50.1
       '@primer/css':
         specifier: ^22.3.3
         version: 22.3.3(@primer/primitives@11.10.0)
@@ -60,8 +60,8 @@ importers:
 
 packages:
 
-  '@arto-app/markdown@0.50.0':
-    resolution: {integrity: sha512-Citgnoosw3gG5AIVMtXmp5dxOAC0MtRm7rNBqwBHyZ1FaafMNQUPD4L4SCCL6toqa/bLRI2W6u6+TycpHTidmg==}
+  '@arto-app/markdown@0.50.1':
+    resolution: {integrity: sha512-srsybsz9dl6U9LOo/8H1nO8hYcvjaAGlDcFG3pWM7WYXdaqfo/RKNdvHTx8dP/W8gNBvXBXg2YbKm5UbkC4zew==}
 
   '@esbuild/aix-ppc64@0.28.2':
     resolution: {integrity: sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ==}
@@ -1110,7 +1110,7 @@ packages:
 
 snapshots:
 
-  '@arto-app/markdown@0.50.0':
+  '@arto-app/markdown@0.50.1':
     dependencies:
       '@primer/css': 22.3.3(@primer/primitives@11.10.0)
       '@primer/primitives': 11.10.0
