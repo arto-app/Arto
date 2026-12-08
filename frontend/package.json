@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@arto-app/markdown": "^0.48.0",
+    "@arto-app/markdown": "^0.50.1",
     "@primer/css": "^22.3.3",
     "@primer/primitives": "^11.10.0",
     "@types/node": "^26.6.6",

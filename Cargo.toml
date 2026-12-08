@@ -47,7 +47,7 @@ anyhow = "1.0.104"
 # The renderer, released from https://github.com/arto-app/arto-markdown. Its
 # npm package, which frontend/ bundles, has to be taken at the same version:
 # the HTML this writes and the code that draws it are one interface.
-arto-markdown = "0.50.0"
+arto-markdown = "0.50.1"
 base64 = "0.23.1"
 clap = { version = "4.6.6", features = ["derive"] }
 dirs = "7.0.0"
