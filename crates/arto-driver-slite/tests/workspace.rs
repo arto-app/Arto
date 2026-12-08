@@ -223,6 +223,98 @@ fn a_note_is_read_as_markdown_whose_links_stay_inside_the_workspace() {
 }
 
 #[test]
+fn document_metadata_identifies_the_review_owner_without_claiming_authorship() {
+    let mut answers = workspace();
+    let note = answers
+        .by_path
+        .get_mut("/notes/n1?format=md")
+        .unwrap()
+        .as_mut()
+        .unwrap();
+    note["createdAt"] = json!("2025-01-01T00:00:00Z");
+    note["lastEditedAt"] = json!("2025-02-01T00:00:00Z");
+    note["updatedAt"] = json!("2025-02-02T00:00:00Z");
+    note["owner"] = json!({"userId":"person"});
+    answers.by_path.insert(
+        "/users/person".into(),
+        Ok(json!({"id":"person", "displayName":"Alice"})),
+    );
+    let answers = Arc::new(answers);
+    let client = connect(answers.clone());
+    client.initialize(quiet()).unwrap();
+    let text = client.read("n1").unwrap().text;
+    assert!(
+        text.contains("\"Created\": \"2025-01-01T00:00:00Z\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("\"Last edited\": \"2025-02-01T00:00:00Z\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("\"Updated\": \"2025-02-02T00:00:00Z\""),
+        "{text}"
+    );
+    assert!(text.contains("\"Review owner\": \"Alice\""), "{text}");
+    assert!(text.contains("\"Review owner ID\": \"person\""), "{text}");
+    assert!(!text.contains("Created by"));
+    assert!(!text.contains("Last edited by"));
+    client.read("n1").unwrap();
+    assert_eq!(
+        answers
+            .asked
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|path| path.as_str() == "/users/person")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_review_group_is_named_as_a_group_in_the_frontmatter() {
+    let mut answers = workspace();
+    answers
+        .by_path
+        .get_mut("/notes/n1?format=md")
+        .unwrap()
+        .as_mut()
+        .unwrap()["owner"] = json!({"groupId":"platform"});
+    answers.by_path.insert(
+        "/groups/platform".into(),
+        Ok(json!({"id":"platform", "name":"Platform team"})),
+    );
+    let client = connect(Arc::new(answers));
+    client.initialize(quiet()).unwrap();
+    let text = client.read("n1").unwrap().text;
+    assert!(
+        text.contains("\"Review owner group\": \"Platform team\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("\"Review owner group ID\": \"platform\""),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_unavailable_owner_profile_does_not_hide_the_document() {
+    let mut answers = workspace();
+    answers
+        .by_path
+        .get_mut("/notes/n1?format=md")
+        .unwrap()
+        .as_mut()
+        .unwrap()["owner"] = json!({"userId":"gone"});
+    let client = connect(Arc::new(answers));
+    client.initialize(quiet()).unwrap();
+    let text = client.read("n1").unwrap().text;
+    assert!(text.contains("\"Review owner\": \"gone\""), "{text}");
+    assert!(text.contains("[the roadmap](n2.md)"));
+}
+
+#[test]
 fn a_collection_without_markdown_reads_as_a_table_of_its_records() {
     let mut answers = workspace();
     answers.by_path.insert(

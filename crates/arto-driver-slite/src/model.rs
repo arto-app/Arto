@@ -10,6 +10,10 @@ pub struct Note {
     #[serde(default)]
     pub url: Option<String>,
     #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub archived_at: Option<String>,
+    #[serde(default)]
     pub updated_at: Option<String>,
     #[serde(default)]
     pub last_edited_at: Option<String>,
@@ -34,6 +38,17 @@ pub struct Owner {
     pub user_id: Option<String>,
     #[serde(default)]
     pub group_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct User {
+    pub display_name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Group {
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]

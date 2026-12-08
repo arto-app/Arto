@@ -8,7 +8,12 @@ mod children;
 
 /// The note's Markdown, ready for Arto. `workspace` is the host of the
 /// workspace the driver serves (`acme.slite.com`); see [`note_id_in_url`].
-pub fn document(workspace: Option<&str>, note: &Note, children: &[Note]) -> String {
+pub fn document(
+    workspace: Option<&str>,
+    note: &Note,
+    children: &[Note],
+    owner_name: Option<&str>,
+) -> String {
     let mut body = rewrite_links(workspace, note.content.as_deref().unwrap_or_default());
     let descendants = children::render(children);
     if !descendants.is_empty() {
@@ -17,7 +22,7 @@ pub fn document(workspace: Option<&str>, note: &Note, children: &[Note]) -> Stri
         }
         body.push_str(&descendants);
     }
-    match frontmatter(note) {
+    match frontmatter(note, owner_name) {
         Some(front) => format!("{front}{body}"),
         None => body,
     }
@@ -31,22 +36,46 @@ pub fn document(workspace: Option<&str>, note: &Note, children: &[Note]) -> Stri
 /// written once — the first column of that name wins, and a column wins over
 /// what Slite knows by the same name — since YAML refuses a mapping that
 /// repeats a key.
-fn frontmatter(note: &Note) -> Option<String> {
+fn frontmatter(note: &Note, owner_name: Option<&str>) -> Option<String> {
     let columns = note
         .columns
         .as_deref()
         .unwrap_or_default()
         .iter()
         .zip(&note.attributes)
-        .filter_map(|(column, value)| Some((column.as_str(), value.as_ref()?)));
+        .filter_map(|(column, value)| Some((column.as_str(), value.as_deref()?)));
+    let user_id = note
+        .owner
+        .as_ref()
+        .and_then(|owner| owner.user_id.as_deref());
+    let group_id = note
+        .owner
+        .as_ref()
+        .and_then(|owner| owner.group_id.as_deref());
     let known = [
-        ("Review state", note.review_state.as_ref()),
-        ("Last edited", note.last_edited_at.as_ref()),
-        ("Slite", note.url.as_ref()),
+        ("Created", note.created_at.as_deref()),
+        ("Review state", note.review_state.as_deref()),
+        ("Last edited", note.last_edited_at.as_deref()),
+        ("Updated", note.updated_at.as_deref()),
+        ("Archived", note.archived_at.as_deref()),
+        ("Review owner", user_id.map(|id| owner_name.unwrap_or(id))),
+        ("Review owner ID", user_id),
+        (
+            "Review owner group",
+            group_id.map(|id| {
+                if user_id.is_none() {
+                    owner_name.unwrap_or(id)
+                } else {
+                    id
+                }
+            }),
+        ),
+        ("Review owner group ID", group_id),
+        ("Slite", note.url.as_deref()),
     ]
     .into_iter()
     .filter_map(|(name, value)| Some((name, value?)));
-    let mut fields: Vec<(&str, &String)> = Vec::new();
+    let mut fields: Vec<(&str, &str)> = Vec::new();
     for (name, value) in columns.chain(known) {
         if !fields.iter().any(|(taken, _)| *taken == name) {
             fields.push((name, value));
@@ -266,7 +295,7 @@ mod tests {
         };
 
         assert_eq!(
-            document(ACME, &note, &[]),
+            document(ACME, &note, &[], None),
             indoc! {r#"
                 ---
                 "Last edited": "yesterday"
@@ -353,7 +382,7 @@ mod tests {
         };
 
         assert_eq!(
-            document(ACME, &note, &[]),
+            document(ACME, &note, &[], None),
             indoc! {r#"
                 ---
                 "Status": "Done"
@@ -375,6 +404,6 @@ mod tests {
             ..Note::default()
         };
 
-        assert_eq!(document(ACME, &note, &[]), "text\n");
+        assert_eq!(document(ACME, &note, &[], None), "text\n");
     }
 }

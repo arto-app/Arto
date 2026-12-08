@@ -1,6 +1,6 @@
 use crate::api::{get, Api, ApiError, HttpApi, DEFAULT_BASE_URL};
 use crate::markdown;
-use crate::model::{Hit, Me, Note, NotePage, SearchPage};
+use crate::model::{Group, Hit, Me, Note, NotePage, Owner, SearchPage, User};
 use arto_driver::{
     Capabilities, Driver, DriverError, Entry, EntryKind, InitializeResult, Notifier, ReadResult,
 };
@@ -46,6 +46,7 @@ type Channels = BTreeMap<String, (String, Vec<Hit>)>;
 /// thread that asks what changed.
 #[derive(Default)]
 struct Known {
+    owner_names: HashMap<String, String>,
     channels: Option<Channels>,
     /// The list each note was last seen in, by note: when a note moves, the
     /// list it left is out of date too, and Slite only says where it is now.
@@ -110,6 +111,33 @@ impl SliteDriver {
         self.api
             .as_deref()
             .ok_or_else(|| DriverError::failed("the driver is not initialized"))
+    }
+
+    fn owner_name(&self, owner: Option<&Owner>) -> Option<String> {
+        let owner = owner?;
+        let (kind, id) = if let Some(id) = owner.user_id.as_deref() {
+            ("users", id)
+        } else {
+            ("groups", owner.group_id.as_deref()?)
+        };
+        let key = format!("{kind}/{id}");
+        if let Some(name) = lock(&self.known).owner_names.get(&key).cloned() {
+            return Some(name);
+        }
+        let path = format!("/{kind}/{}", encode(id));
+        let api = self.api().ok()?;
+        // A removed profile or a denied lookup must not hide a readable
+        // document. Frontmatter falls back to the owner's stable ID.
+        let name = if kind == "users" {
+            get::<User>(api, &path).ok()?.display_name
+        } else {
+            get::<Group>(api, &path).ok()?.name
+        };
+        if name.trim().is_empty() {
+            return None;
+        }
+        lock(&self.known).owner_names.insert(key, name.clone());
+        Some(name)
     }
 
     fn channels(&self) -> Result<Channels, DriverError> {
@@ -270,9 +298,15 @@ impl Driver for SliteDriver {
             get(self.api()?, &format!("/notes/{}?format=md", encode(key))).map_err(refusal)?;
         let children = self.notes_under(key).map_err(refusal)?;
         self.listed(key, children.iter().map(note_entry).collect());
+        let owner_name = self.owner_name(note.owner.as_ref());
         Ok(ReadResult {
             title: note.title.clone(),
-            text: markdown::document(self.workspace.as_deref(), &note, &children),
+            text: markdown::document(
+                self.workspace.as_deref(),
+                &note,
+                &children,
+                owner_name.as_deref(),
+            ),
             url: note.url.clone(),
         })
     }

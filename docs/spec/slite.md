@@ -51,8 +51,10 @@ them and nested notes under those. A note with notes under it is both read
 and opened.
 
 A note reads as its Markdown. What Slite knows about it beyond its text —
-its review state, when it was last edited, its address in Slite, and the
-columns of a collection's row — heads it as a table. A link to another note
+its creation and update times, review state and review owner, its address
+in Slite, and the columns of a collection's row — heads it as a table.
+Review owners are named when their profiles can be read; their IDs remain
+available when a profile cannot be read. A link to another note
 of the same workspace opens that note in Arto; a link to another workspace
 opens in the browser.
 
@@ -71,5 +73,6 @@ mount is reloaded.
 
 ## What is not shown
 
+- The document's creator or last editor: Slite's public API does not return them.
 - Notes shared with the reader alone, whose channel the reader cannot see.
 - Images that are not addressed by a full URL.
