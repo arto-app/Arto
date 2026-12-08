@@ -1,5 +1,6 @@
 pub mod about_tab;
 pub mod appearance_tab;
+pub mod drivers_tab;
 pub mod keybindings_tab;
 pub mod lenses_tab;
 pub mod markdown_tab;

@@ -1,7 +1,7 @@
 use super::tabs::{
-    about_tab::AboutTab, appearance_tab::AppearanceTab, keybindings_tab::KeybindingsTab,
-    lenses_tab::LensesTab, markdown_tab::MarkdownTab, panel_tab::PanelTab, reading_tab::ReadingTab,
-    startup_tab::StartupTab, window_tab::WindowTab,
+    about_tab::AboutTab, appearance_tab::AppearanceTab, drivers_tab::DriversTab,
+    keybindings_tab::KeybindingsTab, lenses_tab::LensesTab, markdown_tab::MarkdownTab,
+    panel_tab::PanelTab, reading_tab::ReadingTab, startup_tab::StartupTab, window_tab::WindowTab,
 };
 use crate::components::icon::{Icon, IconName};
 use crate::config::{Config, CONFIG, CONFIG_CHANGED_BROADCAST};
@@ -24,12 +24,13 @@ pub enum PreferencesTab {
     Startup,
     Keybindings,
     Lenses,
+    Drivers,
     About,
 }
 
 impl PreferencesTab {
     /// The panes in the order the navigation lists them.
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Appearance,
         Self::Markdown,
         Self::Reading,
@@ -38,6 +39,7 @@ impl PreferencesTab {
         Self::Startup,
         Self::Keybindings,
         Self::Lenses,
+        Self::Drivers,
     ];
 
     fn title(self) -> String {
@@ -50,6 +52,7 @@ impl PreferencesTab {
             Self::Startup => t!("preferences.tabs.startup"),
             Self::Keybindings => t!("preferences.tabs.keybindings"),
             Self::Lenses => t!("preferences.tabs.lenses"),
+            Self::Drivers => t!("preferences.tabs.drivers"),
             Self::About => t!("preferences.tabs.about"),
         }
         .to_string()
@@ -65,6 +68,7 @@ impl PreferencesTab {
             Self::Startup => IconName::Power,
             Self::Keybindings => IconName::Command,
             Self::Lenses => IconName::Aperture,
+            Self::Drivers => IconName::Link,
             Self::About => IconName::InfoCircle,
         }
     }
@@ -294,6 +298,9 @@ pub fn PreferencesView(snapshot: PreferencesSnapshot) -> Element {
                         },
                         PreferencesTab::Lenses => rsx! {
                             LensesTab { config }
+                        },
+                        PreferencesTab::Drivers => rsx! {
+                            DriversTab { config }
                         },
                         PreferencesTab::About => rsx! {
                             AboutTab {}

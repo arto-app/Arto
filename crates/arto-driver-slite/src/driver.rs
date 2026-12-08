@@ -64,6 +64,7 @@ fn lock(known: &Shared) -> MutexGuard<'_, Known> {
 }
 
 pub struct SliteDriver {
+    key: Option<String>,
     /// What to ask instead of Slite itself, whatever `initialize` is given.
     given: Option<Arc<dyn Api>>,
     /// What is asked, once Slite has accepted it.
@@ -77,6 +78,7 @@ impl SliteDriver {
     /// A driver that signs in with what `initialize` is given.
     pub fn new() -> Self {
         Self {
+            key: None,
             given: None,
             api: None,
             known: Shared::default(),
@@ -87,10 +89,20 @@ impl SliteDriver {
     /// A driver that asks `api`, whatever `initialize` is given.
     pub fn with_api(api: Arc<dyn Api>) -> Self {
         Self {
+            key: None,
             given: Some(api),
             api: None,
             known: Shared::default(),
             workspace: None,
+        }
+    }
+
+    /// Use a key supplied by the host's credential store, without putting
+    /// it in the settings or the environment.
+    pub fn with_api_key(key: String) -> Self {
+        Self {
+            key: Some(key),
+            ..Self::new()
         }
     }
 
@@ -166,7 +178,15 @@ impl Driver for SliteDriver {
                     .api_url
                     .clone()
                     .unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
-                Arc::new(HttpApi::new(base, api_key(&settings)?))
+                let key = if settings.api_key_command.is_empty() {
+                    match &self.key {
+                        Some(key) => key.clone(),
+                        None => api_key(&settings)?,
+                    }
+                } else {
+                    api_key(&settings)?
+                };
+                Arc::new(HttpApi::new(base, key))
             }
         };
         let me: Me = get(api.as_ref(), "/me").map_err(refusal)?;

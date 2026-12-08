@@ -112,11 +112,24 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Run an included document driver over standard input/output
+    Driver {
+        #[arg(value_enum)]
+        name: DriverName,
+        /// The configured source whose credential to read
+        #[arg(long)]
+        mount: String,
+    },
     /// Render a Markdown file into a self-contained HTML page
     Page(arto_page::cli::PageArgs),
     /// Serve the Model Context Protocol on standard I/O, so an agent can show
     /// files in Arto and read where the reader is
     Mcp(arto_mcp::cli::McpArgs),
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum DriverName {
+    Slite,
 }
 
 /// Hide the console window of a launch that came from no terminal.
@@ -189,6 +202,16 @@ fn main() {
     // Subcommands run to completion here, before any of the single-instance
     // machinery: rendering a page must not be forwarded to a running Arto.
     match cli.command {
+        Some(Command::Driver {
+            name: DriverName::Slite,
+            mount,
+        }) => {
+            if let Err(error) = arto::drivers::serve(arto_config::BuiltinDriver::Slite, &mount) {
+                eprintln!("arto driver: {error}");
+                std::process::exit(1);
+            }
+            return;
+        }
         Some(Command::Page(args)) => {
             if let Err(err) = arto_page::cli::run(&args) {
                 eprintln!("arto page: {}", arto_page::cli::cause_chain(&err));
@@ -237,5 +260,19 @@ fn main() {
 
     if let arto::RunResult::HandedOver(status) = arto::run(invocation) {
         std::process::exit(status);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_included_driver_is_dispatched_before_gui_startup() {
+        let cli = Cli::try_parse_from(["arto", "driver", "slite", "--mount", "work"]).unwrap();
+        assert!(
+            matches!(cli.command, Some(Command::Driver { name: DriverName::Slite, mount }) if mount == "work")
+        );
+        assert!(Cli::try_parse_from(["arto", "driver", "slite"]).is_err());
     }
 }

@@ -328,6 +328,20 @@ impl Registry {
         self.session(mount).map(|(_, root, _)| root)
     }
 
+    /// Drop the current session and answers after credentials change.
+    pub fn restart(&self, mount: &str) {
+        if let Some(slot) = self.slot(mount) {
+            if let Some(stopped) = stop(&slot, self.inner.grace) {
+                let _ = stopped.join();
+            }
+            self.inner.cache.lock().forget_mount(mount);
+            let _ = self.inner.changed.send(SourceChange {
+                mount: mount.to_string(),
+                keys: Vec::new(),
+            });
+        }
+    }
+
     /// Let a driver that failed to start be started again on the next ask:
     /// the reader asked to try again.
     pub fn forget_failure(&self, mount: &str) {

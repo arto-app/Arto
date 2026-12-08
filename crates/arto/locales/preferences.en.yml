@@ -34,6 +34,7 @@ preferences:
     startup: "Startup"
     keybindings: "Keybindings"
     lenses: "Lenses"
+    drivers: "Drivers"
     about: "About"
   controls:
     reset: "Reset to %{value}"

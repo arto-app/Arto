@@ -5,8 +5,18 @@ only. Arto never writes to the workspace.
 
 ## Mounting a workspace
 
-Install the driver where Arto can run it, then add a mount for it to
-`config.json` (see [Configuration](./configuration.md)):
+In Preferences, open Drivers, choose **Slite driver** and **Add driver**.
+Name the connection, enter an API key made under Settings > API in Slite,
+and save the key. **Test connection** checks that the workspace can be
+read. The driver is included in Arto; no separate installation is needed.
+
+Keys saved here live in the system's credential store, not in
+`config.json`. The same page can replace or remove a key and remove a
+driver. Removing a driver also removes its stored key. Configuration
+changes reach the panel without restarting Arto.
+
+A mount can also be written in `config.json` (see
+[Configuration](./configuration.md)):
 
 ```json
 {
@@ -14,7 +24,7 @@ Install the driver where Arto can run it, then add a mount for it to
     {
       "id": "acme",
       "label": "Acme Slite",
-      "command": ["arto-driver-slite"],
+      "driver": "slite",
       "settings": {
         "apiKeyCommand": ["security", "find-generic-password", "-s", "slite", "-w"]
       }
@@ -23,11 +33,12 @@ Install the driver where Arto can run it, then add a mount for it to
 }
 ```
 
-The driver signs in with a Slite API key, made under Settings > API in
-Slite. `apiKeyCommand` is a command that prints the key — the example reads
+`apiKeyCommand` is a command that prints the key — the example reads
 it from the macOS keychain — so the key itself is never written in
-`config.json`. Without it, the driver reads the key from the `SLITE_API_KEY`
-environment variable. A key Slite refuses shows in the panel as a request
+`config.json`. Without it, the included driver uses the key saved through
+Preferences, falling back to `SLITE_API_KEY`. The separately installed
+`arto-driver-slite` also works as a mount's `command` and uses
+`apiKeyCommand` or `SLITE_API_KEY`. A key Slite refuses shows in the panel as a request
 to sign in, with what to do.
 
 `settings` also takes `pollSeconds`: how often the driver asks Slite what
