@@ -20,9 +20,9 @@ pub struct Note {
     /// A row of a collection: the collection's column names, and this row's
     /// values in the same order.
     #[serde(default)]
-    pub columns: Vec<String>,
+    pub columns: Option<Vec<String>>,
     #[serde(default)]
-    pub attributes: Vec<String>,
+    pub attributes: Vec<Option<String>>,
     #[serde(default)]
     pub content: Option<String>,
 }

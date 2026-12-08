@@ -56,6 +56,11 @@ columns of a collection's row — heads it as a table. A link to another note
 of the same workspace opens that note in Arto; a link to another workspace
 opens in the browser.
 
+A collection reads as a table of its records and their column values,
+with each record linked to its document. Ordinary pages show their child
+documents as compact links after the body, including pages with no body
+text. Both use the same child order as the sidebar.
+
 Typing in the palette searches the whole workspace, through Slite's own
 search.
 

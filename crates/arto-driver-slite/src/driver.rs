@@ -268,9 +268,11 @@ impl Driver for SliteDriver {
         }
         let note: Note =
             get(self.api()?, &format!("/notes/{}?format=md", encode(key))).map_err(refusal)?;
+        let children = self.notes_under(key).map_err(refusal)?;
+        self.listed(key, children.iter().map(note_entry).collect());
         Ok(ReadResult {
             title: note.title.clone(),
-            text: markdown::document(self.workspace.as_deref(), &note),
+            text: markdown::document(self.workspace.as_deref(), &note, &children),
             url: note.url.clone(),
         })
     }

@@ -116,6 +116,10 @@ fn workspace() -> Answers {
             "content": "Read [the roadmap](https://acme.slite.com/app/docs/n2).\n"
         }),
     );
+    answer(
+        "/notes/n1/children?orderBy=listPosition&orderDirection=desc",
+        json!({"notes":[]}),
+    );
     Answers {
         by_path,
         ..Answers::default()
@@ -216,6 +220,112 @@ fn a_note_is_read_as_markdown_whose_links_stay_inside_the_workspace() {
     assert!(note.text.contains("\"Review state\": \"Verified\""));
     assert!(note.text.contains("[the roadmap](n2.md)"));
     assert_eq!(client.resolve("n1", "n2.md").unwrap(), Some("n2".into()));
+}
+
+#[test]
+fn a_collection_without_markdown_reads_as_a_table_of_its_records() {
+    let mut answers = workspace();
+    answers.by_path.insert(
+        "/notes/n2?format=md".into(),
+        Ok(json!({
+            "id": "n2", "title": "Roadmap", "content": ""
+        })),
+    );
+    let client = connect(Arc::new(answers));
+    client.initialize(quiet()).unwrap();
+
+    let text = client.read("n2").unwrap().text;
+
+    assert!(text.contains("| Document | Status |"), "{text}");
+    assert!(text.contains("[Q1](r1.md) | Done"), "{text}");
+    assert!(text.contains("[Q2](r2.md)"), "{text}");
+    assert_eq!(client.resolve("n2", "r1.md").unwrap(), Some("r1".into()));
+}
+
+#[test]
+fn a_page_keeps_its_prose_and_exposes_subdocuments_as_compact_links() {
+    let mut answers = workspace();
+    answers.by_path.insert(
+        "/notes/n1/children?orderBy=listPosition&orderDirection=desc".into(),
+        Ok(json!({
+            "notes": [{"id":"child", "title":"Setup & usage"}], "hasNextPage":false
+        })),
+    );
+    let client = connect(Arc::new(answers));
+    client.initialize(quiet()).unwrap();
+
+    let text = client.read("n1").unwrap().text;
+
+    assert!(text.contains("[the roadmap](n2.md)"));
+    assert!(text.contains("class=\"slite-child-link\""), "{text}");
+    assert!(text.contains("href=\"child.md\""), "{text}");
+    assert!(text.contains("Setup &amp; usage"), "{text}");
+    assert_eq!(
+        client.resolve("n1", "child.md").unwrap(),
+        Some("child".into())
+    );
+}
+
+#[test]
+fn a_page_without_body_text_still_shows_its_subdocuments() {
+    let mut answers = workspace();
+    answers.by_path.insert(
+        "/notes/n1?format=md".into(),
+        Ok(json!({
+            "id":"n1", "title":"Guides", "content":""
+        })),
+    );
+    answers.by_path.insert(
+        "/notes/n1/children?orderBy=listPosition&orderDirection=desc".into(),
+        Ok(json!({
+            "notes":[{"id":"guide", "title":"Getting started"}]
+        })),
+    );
+    let client = connect(Arc::new(answers));
+    client.initialize(quiet()).unwrap();
+    let text = client.read("n1").unwrap().text;
+    assert!(
+        text.contains("href=\"guide.md\">Getting started</a>"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_collection_with_only_a_title_column_still_uses_a_table() {
+    let mut answers = workspace();
+    answers.by_path.insert(
+        "/notes/n1/children?orderBy=listPosition&orderDirection=desc".into(),
+        Ok(json!({
+            "notes": [{"id":"child", "title":"Setup", "columns":[], "attributes":[]}]
+        })),
+    );
+    let client = connect(Arc::new(answers));
+    client.initialize(quiet()).unwrap();
+    let text = client.read("n1").unwrap().text;
+    assert!(
+        text.contains("| Document |\n| --- |\n| [Setup](child.md) |"),
+        "{text}"
+    );
+}
+
+#[test]
+fn collection_cells_keep_empty_values_and_cannot_inject_markdown_or_html() {
+    let mut answers = workspace();
+    answers.by_path.insert(
+        "/notes/n1/children?orderBy=listPosition&orderDirection=desc".into(),
+        Ok(json!({
+            "notes": [{"id":"child", "title":"A] [B", "columns":["Status", "Description"],
+                "attributes":[null, "<script>x</script>|\n[link](evil)"]}]
+        })),
+    );
+    let client = connect(Arc::new(answers));
+    client.initialize(quiet()).unwrap();
+    let text = client.read("n1").unwrap().text;
+    assert!(text.contains("[A&#93; &#91;B](child.md) |  |"), "{text}");
+    assert!(
+        text.contains("&lt;script&gt;x&lt;/script&gt;&#124;<br>&#91;link&#93;(evil)"),
+        "{text}"
+    );
 }
 
 #[test]

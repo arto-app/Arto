@@ -4,10 +4,19 @@
 
 use crate::model::Note;
 
+mod children;
+
 /// The note's Markdown, ready for Arto. `workspace` is the host of the
 /// workspace the driver serves (`acme.slite.com`); see [`note_id_in_url`].
-pub fn document(workspace: Option<&str>, note: &Note) -> String {
-    let body = rewrite_links(workspace, note.content.as_deref().unwrap_or_default());
+pub fn document(workspace: Option<&str>, note: &Note, children: &[Note]) -> String {
+    let mut body = rewrite_links(workspace, note.content.as_deref().unwrap_or_default());
+    let descendants = children::render(children);
+    if !descendants.is_empty() {
+        if !body.is_empty() {
+            body = format!("{}\n\n", body.trim_end_matches('\n'));
+        }
+        body.push_str(&descendants);
+    }
     match frontmatter(note) {
         Some(front) => format!("{front}{body}"),
         None => body,
@@ -25,9 +34,11 @@ pub fn document(workspace: Option<&str>, note: &Note) -> String {
 fn frontmatter(note: &Note) -> Option<String> {
     let columns = note
         .columns
+        .as_deref()
+        .unwrap_or_default()
         .iter()
         .zip(&note.attributes)
-        .map(|(column, value)| (column.as_str(), value));
+        .filter_map(|(column, value)| Some((column.as_str(), value.as_ref()?)));
     let known = [
         ("Review state", note.review_state.as_ref()),
         ("Last edited", note.last_edited_at.as_ref()),
@@ -245,13 +256,17 @@ mod tests {
         let note = Note {
             id: "r1".into(),
             last_edited_at: Some("2026-12-01".into()),
-            columns: vec!["Last edited".into(), "Status".into(), "Status".into()],
-            attributes: vec!["yesterday".into(), "Done".into(), "Open".into()],
+            columns: Some(vec!["Last edited".into(), "Status".into(), "Status".into()]),
+            attributes: vec![
+                Some("yesterday".into()),
+                Some("Done".into()),
+                Some("Open".into()),
+            ],
             ..Note::default()
         };
 
         assert_eq!(
-            document(ACME, &note),
+            document(ACME, &note, &[]),
             indoc! {r#"
                 ---
                 "Last edited": "yesterday"
@@ -331,14 +346,14 @@ mod tests {
             title: "Q1 \"release\"".into(),
             url: Some("https://acme.slite.com/app/docs/r1".into()),
             review_state: Some("Verified".into()),
-            columns: vec!["Status".into(), "Owner: team".into()],
-            attributes: vec!["Done".into(), "Platform".into()],
+            columns: Some(vec!["Status".into(), "Owner: team".into()]),
+            attributes: vec![Some("Done".into()), Some("Platform".into())],
             content: Some("# Q1\n".into()),
             ..Note::default()
         };
 
         assert_eq!(
-            document(ACME, &note),
+            document(ACME, &note, &[]),
             indoc! {r#"
                 ---
                 "Status": "Done"
@@ -360,6 +375,6 @@ mod tests {
             ..Note::default()
         };
 
-        assert_eq!(document(ACME, &note), "text\n");
+        assert_eq!(document(ACME, &note, &[]), "text\n");
     }
 }
