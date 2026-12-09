@@ -59,6 +59,9 @@ pub fn DriversTab(mut config: Signal<Config>) -> Element {
                     {t!("preferences.drivers.add").to_string()}
                 }
             }
+            if selected() == "custom" {
+                p { class: "preference-description", {t!("preferences.drivers.custom_intro").to_string()} }
+            }
         }
     }
 }
@@ -267,6 +270,18 @@ fn DriverCredentials(
 
 #[component]
 fn ExternalSettings(config: Signal<Config>, mount: ReadSignal<Mount>) -> Element {
+    let reference = use_memo(|| {
+        arto_markdown::render_to_html(
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../docs/spec/drivers.md"
+            )),
+            "drivers.md",
+            &arto_markdown::RenderOptions::default(),
+        )
+        .expect("the bundled driver reference renders")
+        .html
+    });
     let id = use_signal(|| mount.peek().id.clone());
     let mut command = use_signal(|| mount.peek().command.join("\n"));
     let mut settings =
@@ -291,9 +306,19 @@ fn ExternalSettings(config: Signal<Config>, mount: ReadSignal<Mount>) -> Element
         }
     });
     rsx! {
+        p { class: "preference-description", {t!("preferences.drivers.custom_intro").to_string()} }
+        details { class: "lens-message",
+            summary { {t!("preferences.drivers.setup").to_string()} }
+            p { class: "lens-field-hint", {t!("preferences.drivers.command_example").to_string()} }
+            pre { "/absolute/path/to/my-driver\n--profile\nwork" }
+            p { class: "lens-field-hint", {t!("preferences.drivers.settings_example").to_string()} }
+            pre { "{{\"workspace\": \"example\"}}" }
+            p { class: "lens-field-hint", {t!("preferences.drivers.setup_check").to_string()} }
+        }
         label { class: "lens-field",
             span { class: "lens-field-label", {t!("preferences.drivers.command").to_string()} }
             textarea { class: "lens-input monospace", rows: "3", value: "{command}", spellcheck: false,
+                placeholder: "/absolute/path/to/my-driver\n--profile\nwork",
                 oninput: move |event| {
                     let value = event.value();
                     edit(config, &id(), |mount| mount.command = arguments(&value));
@@ -307,6 +332,7 @@ fn ExternalSettings(config: Signal<Config>, mount: ReadSignal<Mount>) -> Element
             textarea { class: "lens-input monospace", rows: "5", value: "{settings}", spellcheck: false,
                 oninput: move |event| settings.set(event.value()),
             }
+            span { class: "lens-field-hint", {t!("preferences.drivers.settings_hint").to_string()} }
         }
         button { class: "lens-button",
             onclick: move |_| match serde_json::from_str(&settings()) {
@@ -317,6 +343,15 @@ fn ExternalSettings(config: Signal<Config>, mount: ReadSignal<Mount>) -> Element
         }
         if let Some(error) = error() {
             span { role: "alert", class: "lens-field-hint lens-field-error", "{error}" }
+        }
+        details { class: "lens-message",
+            summary { {t!("preferences.drivers.protocol").to_string()} }
+            p { class: "lens-field-hint", {t!("preferences.drivers.protocol_hint").to_string()} }
+            p { class: "lens-field-hint", {t!("preferences.drivers.protocol_methods").to_string()} }
+            details { class: "lens-message",
+                summary { {t!("preferences.drivers.reference").to_string()} }
+                div { class: "markdown-body", dangerous_inner_html: "{reference}" }
+            }
         }
     }
 }
@@ -378,5 +413,22 @@ mod tests {
         assert!(html.contains("value=\"slite\""), "{html}");
         assert!(html.contains("value=\"custom\""), "{html}");
         assert!(!html.contains("type=\"password\""));
+    }
+
+    #[test]
+    fn custom_driver_help_explains_setup_and_includes_the_offline_protocol_reference() {
+        fn app() -> Element {
+            let config = use_signal(Config::default);
+            let mount = use_signal(|| new_mount(&[], None));
+            rsx! { ExternalSettings { config, mount } }
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("/absolute/path/to/my-driver"), "{html}");
+        assert!(html.contains("Content-Length"), "{html}");
+        assert!(html.contains("source/resolve"), "{html}");
+        assert!(html.contains("protocolVersion"), "{html}");
+        assert!(html.contains("workspace"), "{html}");
     }
 }
