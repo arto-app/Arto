@@ -13,11 +13,12 @@
 
 use crate::scroll_anchor::ScrollAnchor;
 use crate::utils::data_store::{app_data_file, JsonFile, Shared};
-use crate::utils::paths::true_spelling;
+use crate::utils::paths::true_location;
+use arto_types::Location;
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate, Weekday};
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::LazyLock;
 
 /// How many visits are kept.
@@ -44,16 +45,17 @@ pub const MAX_VISITS: usize = 5_000;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Visit {
-    pub path: PathBuf,
+    #[serde(rename = "path")]
+    pub location: Location,
     pub at: DateTime<Local>,
     #[serde(default)]
     pub anchor: ScrollAnchor,
 }
 
 impl Visit {
-    pub fn new(path: impl Into<PathBuf>, at: DateTime<Local>) -> Self {
+    pub fn new(location: impl Into<Location>, at: DateTime<Local>) -> Self {
         Self {
-            path: path.into(),
+            location: location.into(),
             at,
             anchor: ScrollAnchor::TOP,
         }
@@ -172,13 +174,13 @@ fn weekday_name(weekday: Weekday) -> String {
     .into_owned()
 }
 
-/// When `path` was last read, if it ever was.
-pub fn last_read(path: &Path) -> Option<DateTime<Local>> {
+/// When `location` was last read, if it ever was.
+pub fn last_read(location: &Location) -> Option<DateTime<Local>> {
     VISITS
         .read()
         .items
         .iter()
-        .find(|visit| visit.path == path)
+        .find(|visit| visit.location == *location)
         .map(|visit| visit.at)
 }
 
@@ -191,7 +193,9 @@ pub fn last_read_under(dir: &Path) -> Option<DateTime<Local>> {
         .read()
         .items
         .iter()
-        .find(|visit| visit.path.starts_with(dir))
+        .find(|visit| match &visit.location {
+            Location::Local(path) => path.starts_with(dir),
+        })
         .map(|visit| visit.at)
 }
 
@@ -208,7 +212,7 @@ pub fn documents(visits: &[Visit]) -> impl Iterator<Item = &Visit> {
     let mut seen = std::collections::HashSet::new();
     visits
         .iter()
-        .filter(move |visit| seen.insert(visit.path.as_path()))
+        .filter(move |visit| seen.insert(&visit.location))
 }
 
 /// The documents answering a query, best first, and at most `cap` of them.
@@ -229,11 +233,11 @@ pub fn ranked<'a>(
     visits: &'a [Visit],
     query: &crate::fuzzy::Query,
     cap: usize,
-    except: Option<&Path>,
+    except: Option<&Location>,
 ) -> Vec<&'a Visit> {
     let ranked = documents(visits)
-        .filter(|visit| Some(visit.path.as_path()) != except)
-        .filter_map(|visit| Some((query.rank_path(&visit.path)?, visit)));
+        .filter(|visit| Some(&visit.location) != except)
+        .filter_map(|visit| Some((query.rank_location(&visit.location)?, visit)));
     crate::fuzzy::best(ranked, cap)
 }
 
@@ -245,7 +249,7 @@ pub struct Visits {
 }
 
 impl Visits {
-    /// Note that `path` was read at `at`.
+    /// Note that `location` was read at `at`.
     ///
     /// One row per document per day. Reading something again today is the
     /// same day's reading still going on, so the row moves to the front and
@@ -258,14 +262,16 @@ impl Visits {
     /// document the reader had got is a fact about the document, not about
     /// the day, and opening it tomorrow has to land where opening it an hour
     /// from now would.
-    pub fn record(&mut self, path: impl Into<PathBuf>, at: DateTime<Local>) {
+    pub fn record(&mut self, location: impl Into<Location>, at: DateTime<Local>) {
         let day = at.date_naive();
         // Two spellings of one document would be two rows in every list that
         // reads this, and the reader would have opened the same file twice.
-        let mut visit = Visit::new(true_spelling(&path.into()), at);
-        visit.anchor = self.position_of(&visit.path).unwrap_or(ScrollAnchor::TOP);
+        let mut visit = Visit::new(true_location(&location.into()), at);
+        visit.anchor = self
+            .position_of(&visit.location)
+            .unwrap_or(ScrollAnchor::TOP);
         self.items
-            .retain(|other| other.path != visit.path || other.at.date_naive() != day);
+            .retain(|other| other.location != visit.location || other.at.date_naive() != day);
         self.items.insert(0, visit);
         self.items.truncate(MAX_VISITS);
     }
@@ -275,22 +281,26 @@ impl Visits {
     /// The order is left alone: this is not a visit, it is the same visit
     /// still going on, and moving the row would make scrolling look like
     /// reading something new.
-    pub fn keep_position(&mut self, path: &Path, anchor: ScrollAnchor) {
-        let path = true_spelling(path);
-        if let Some(visit) = self.items.iter_mut().find(|visit| visit.path == path) {
+    pub fn keep_position(&mut self, location: &Location, anchor: ScrollAnchor) {
+        let location = true_location(location);
+        if let Some(visit) = self
+            .items
+            .iter_mut()
+            .find(|visit| visit.location == location)
+        {
             visit.anchor = anchor;
         }
     }
 
     /// Where the reader had got to, if this document has been read before.
-    pub fn position(&self, path: &Path) -> Option<ScrollAnchor> {
-        self.position_of(&true_spelling(path))
+    pub fn position(&self, location: &Location) -> Option<ScrollAnchor> {
+        self.position_of(&true_location(location))
     }
 
-    fn position_of(&self, path: &Path) -> Option<ScrollAnchor> {
+    fn position_of(&self, location: &Location) -> Option<ScrollAnchor> {
         self.items
             .iter()
-            .find(|visit| visit.path == path)
+            .find(|visit| visit.location == *location)
             .map(|visit| visit.anchor)
     }
 
@@ -299,9 +309,9 @@ impl Visits {
     /// Every day of it, not the row that was pointed at: what is being asked
     /// for is that the document not be in the history, and leaving yesterday's
     /// row behind would answer a question nobody asked.
-    pub fn forget(&mut self, path: &Path) {
-        let path = true_spelling(path);
-        self.items.retain(|visit| visit.path != path);
+    pub fn forget(&mut self, location: &Location) {
+        let location = true_location(location);
+        self.items.retain(|visit| visit.location != location);
     }
 
     pub fn grouped(&self, now: DateTime<Local>) -> Vec<(Bucket, Vec<&Visit>)> {
@@ -322,10 +332,10 @@ impl Visits {
                 .items
                 .into_iter()
                 .map(|visit| Visit {
-                    path: true_spelling(&visit.path),
+                    location: true_location(&visit.location),
                     ..visit
                 })
-                .filter(|visit| seen.insert((visit.path.clone(), visit.at.date_naive())))
+                .filter(|visit| seen.insert((visit.location.clone(), visit.at.date_naive())))
                 .collect(),
         }
     }
@@ -349,13 +359,13 @@ pub static VISITS: LazyLock<Shared<Visits>> = LazyLock::new(|| {
 /// already holds the live position, so the history only needs it at the
 /// moment the row stops being the one being read. It goes to disk with the
 /// next save — the visit that follows, or the window closing.
-pub fn keep_position(path: &Path, anchor: ScrollAnchor) {
-    VISITS.update(|visits| (visits.keep_position(path, anchor), false));
+pub fn keep_position(location: &Location, anchor: ScrollAnchor) {
+    VISITS.update(|visits| (visits.keep_position(location, anchor), false));
 }
 
 /// Where the reader had got to in a document they have read before.
-pub fn position(path: &Path) -> Option<ScrollAnchor> {
-    VISITS.read().position(path)
+pub fn position(location: &Location) -> Option<ScrollAnchor> {
+    VISITS.read().position(location)
 }
 
 /// Write the history out, positions and all.
@@ -364,19 +374,24 @@ pub fn save_visits() {
 }
 
 /// Record a visit, persist it, and tell the other windows.
-pub fn record_visit(path: impl Into<PathBuf>) {
-    VISITS.update(|visits| (visits.record(path, Local::now()), true));
+pub fn record_visit(location: impl Into<Location>) {
+    VISITS.update(|visits| (visits.record(location, Local::now()), true));
 }
 
 /// Drop one document from the history, persist it, and tell the other windows.
-pub fn forget_visit(path: &Path) {
-    VISITS.update(|visits| (visits.forget(path), true));
+pub fn forget_visit(location: &Location) {
+    VISITS.update(|visits| (visits.forget(location), true));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::TimeZone;
+    use std::path::PathBuf;
+
+    fn local(path: &str) -> Location {
+        Location::from(PathBuf::from(path))
+    }
 
     #[test]
     fn the_unit_is_whatever_the_heading_has_not_said() {
@@ -409,30 +424,40 @@ mod tests {
     #[test]
     fn a_kept_position_comes_back_and_leaves_the_order_alone() {
         let mut visits = Visits::default();
-        visits.record("/docs/first.md", at(2026, 9, 8));
-        visits.record("/docs/second.md", at(2026, 9, 9));
+        visits.record(local("/docs/first.md"), at(2026, 9, 8));
+        visits.record(local("/docs/second.md"), at(2026, 9, 9));
 
         let place = ScrollAnchor {
             line: 42,
             fraction: 0.25,
         };
-        visits.keep_position(Path::new("/docs/first.md"), place);
+        visits.keep_position(&local("/docs/first.md"), place);
 
-        assert_eq!(visits.position(Path::new("/docs/first.md")), Some(place));
+        assert_eq!(visits.position(&local("/docs/first.md")), Some(place));
         // Reading on is not visiting again: the newest is still the newest.
-        assert_eq!(visits.items[0].path, PathBuf::from("/docs/second.md"));
+        assert_eq!(visits.items[0].location, local("/docs/second.md"));
     }
 
     #[test]
     fn a_document_never_read_has_no_position() {
         let mut visits = Visits::default();
-        visits.record("/docs/first.md", at(2026, 9, 8));
-        assert_eq!(visits.position(Path::new("/docs/other.md")), None);
+        visits.record(local("/docs/first.md"), at(2026, 9, 8));
+        assert_eq!(visits.position(&local("/docs/other.md")), None);
         // One that has been read but not scrolled starts at the top.
         assert_eq!(
-            visits.position(Path::new("/docs/first.md")),
+            visits.position(&local("/docs/first.md")),
             Some(ScrollAnchor::TOP)
         );
+    }
+
+    #[test]
+    fn a_visit_written_as_a_path_reads_back_as_a_file_and_is_written_the_same_way() {
+        let json = r#"{"items":[{"path":"/docs/first.md","at":"2026-09-08T12:00:00+09:00","anchor":{"line":0,"fraction":0.0}}]}"#;
+        let visits: Visits = serde_json::from_str(json).expect("loads");
+
+        assert_eq!(visits.items[0].location, local("/docs/first.md"));
+        let written = serde_json::to_value(&visits).unwrap();
+        assert_eq!(written["items"][0]["path"], "/docs/first.md");
     }
 
     #[test]
@@ -512,11 +537,11 @@ mod tests {
     #[test]
     fn group_keeps_the_order_and_runs_neighbours_together() {
         let visits = vec![
-            Visit::new("/a.md", at(2026, 4, 16)),
-            Visit::new("/b.md", at(2026, 4, 16)),
-            Visit::new("/c.md", at(2026, 4, 15)),
-            Visit::new("/d.md", at(2026, 3, 2)),
-            Visit::new("/e.md", at(2024, 7, 9)),
+            Visit::new(local("/a.md"), at(2026, 4, 16)),
+            Visit::new(local("/b.md"), at(2026, 4, 16)),
+            Visit::new(local("/c.md"), at(2026, 4, 15)),
+            Visit::new(local("/d.md"), at(2026, 3, 2)),
+            Visit::new(local("/e.md"), at(2024, 7, 9)),
         ];
 
         let groups = group(&visits, at(TODAY.0, TODAY.1, TODAY.2));
@@ -532,7 +557,7 @@ mod tests {
             ]
         );
         assert_eq!(groups[0].1.len(), 2);
-        assert_eq!(groups[0].1[0].path, PathBuf::from("/a.md"));
+        assert_eq!(groups[0].1[0].location, local("/a.md"));
     }
 
     #[test]
@@ -545,30 +570,30 @@ mod tests {
     #[test]
     fn recording_puts_the_newest_first() {
         let mut visits = Visits::default();
-        visits.record("/a.md", at(2026, 4, 14));
-        visits.record("/b.md", at(2026, 4, 15));
+        visits.record(local("/a.md"), at(2026, 4, 14));
+        visits.record(local("/b.md"), at(2026, 4, 15));
 
-        assert_eq!(visits.items[0].path, PathBuf::from("/b.md"));
-        assert_eq!(visits.items[1].path, PathBuf::from("/a.md"));
+        assert_eq!(visits.items[0].location, local("/b.md"));
+        assert_eq!(visits.items[1].location, local("/a.md"));
     }
 
     #[test]
     fn reading_something_again_the_same_day_moves_it_rather_than_repeating_it() {
         let mut visits = Visits::default();
-        visits.record("/a.md", at_hour(2026, 4, 16, 9));
-        visits.record("/b.md", at_hour(2026, 4, 16, 10));
-        visits.record("/a.md", at_hour(2026, 4, 16, 11));
+        visits.record(local("/a.md"), at_hour(2026, 4, 16, 9));
+        visits.record(local("/b.md"), at_hour(2026, 4, 16, 10));
+        visits.record(local("/a.md"), at_hour(2026, 4, 16, 11));
 
         assert_eq!(visits.items.len(), 2);
-        assert_eq!(visits.items[0].path, PathBuf::from("/a.md"));
+        assert_eq!(visits.items[0].location, local("/a.md"));
         assert_eq!(visits.items[0].at, at_hour(2026, 4, 16, 11));
     }
 
     #[test]
     fn reading_something_again_another_day_leaves_the_day_it_was_read() {
         let mut visits = Visits::default();
-        visits.record("/a.md", at(2026, 4, 15));
-        visits.record("/a.md", at(2026, 4, 16));
+        visits.record(local("/a.md"), at(2026, 4, 15));
+        visits.record(local("/a.md"), at(2026, 4, 16));
 
         assert_eq!(visits.items.len(), 2);
         assert_eq!(visits.items[0].at, at(2026, 4, 16));
@@ -582,11 +607,11 @@ mod tests {
             fraction: 0.25,
         };
         let mut visits = Visits::default();
-        visits.record("/a.md", at(2026, 4, 15));
-        visits.keep_position(Path::new("/a.md"), place);
-        visits.record("/a.md", at(2026, 4, 16));
+        visits.record(local("/a.md"), at(2026, 4, 15));
+        visits.keep_position(&local("/a.md"), place);
+        visits.record(local("/a.md"), at(2026, 4, 16));
 
-        assert_eq!(visits.position(Path::new("/a.md")), Some(place));
+        assert_eq!(visits.position(&local("/a.md")), Some(place));
         // And yesterday still says where the reader was yesterday.
         assert_eq!(visits.items[1].anchor, place);
     }
@@ -594,15 +619,12 @@ mod tests {
     #[test]
     fn the_lists_about_documents_see_one_row_each() {
         let mut visits = Visits::default();
-        visits.record("/a.md", at(2026, 4, 14));
-        visits.record("/b.md", at(2026, 4, 15));
-        visits.record("/a.md", at(2026, 4, 16));
+        visits.record(local("/a.md"), at(2026, 4, 14));
+        visits.record(local("/b.md"), at(2026, 4, 15));
+        visits.record(local("/a.md"), at(2026, 4, 16));
 
-        let documents: Vec<&PathBuf> = documents(&visits.items).map(|v| &v.path).collect();
-        assert_eq!(
-            documents,
-            vec![&PathBuf::from("/a.md"), &PathBuf::from("/b.md")]
-        );
+        let documents: Vec<&Location> = documents(&visits.items).map(|v| &v.location).collect();
+        assert_eq!(documents, vec![&local("/a.md"), &local("/b.md")]);
     }
 
     #[test]
@@ -611,9 +633,9 @@ mod tests {
         // the same document twice in one day.
         let visits = Visits {
             items: vec![
-                Visit::new("/a.md", at_hour(2026, 4, 16, 11)),
-                Visit::new("/a.md", at_hour(2026, 4, 16, 9)),
-                Visit::new("/a.md", at(2026, 4, 15)),
+                Visit::new(local("/a.md"), at_hour(2026, 4, 16, 11)),
+                Visit::new(local("/a.md"), at_hour(2026, 4, 16, 9)),
+                Visit::new(local("/a.md"), at(2026, 4, 15)),
             ],
         }
         .folded();
@@ -627,22 +649,22 @@ mod tests {
     fn the_ceiling_drops_the_oldest() {
         let mut visits = Visits::default();
         for i in 0..MAX_VISITS + 10 {
-            visits.record(format!("/{i}.md"), at(2026, 4, 16));
+            visits.record(local(&format!("/{i}.md")), at(2026, 4, 16));
         }
 
         assert_eq!(visits.items.len(), MAX_VISITS);
-        assert_eq!(visits.items[0].path, PathBuf::from("/5009.md"));
+        assert_eq!(visits.items[0].location, local("/5009.md"));
     }
 
     #[test]
     fn forgetting_removes_one_entry() {
         let mut visits = Visits::default();
-        visits.record("/a.md", at(2026, 4, 14));
-        visits.record("/b.md", at(2026, 4, 15));
-        visits.forget(Path::new("/a.md"));
+        visits.record(local("/a.md"), at(2026, 4, 14));
+        visits.record(local("/b.md"), at(2026, 4, 15));
+        visits.forget(&local("/a.md"));
 
         assert_eq!(visits.items.len(), 1);
-        assert_eq!(visits.items[0].path, PathBuf::from("/b.md"));
+        assert_eq!(visits.items[0].location, local("/b.md"));
     }
 
     // The spelling is repaired against the disk, which only answers on the
@@ -653,15 +675,18 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         std::fs::create_dir(dir.path().join("Notes")).unwrap();
         std::fs::write(dir.path().join("Notes/a.md"), "").unwrap();
-        let typed = dir.path().join("notes/a.md");
+        let typed = Location::from(dir.path().join("notes/a.md"));
         let place = ScrollAnchor {
             line: 42,
             fraction: 0.25,
         };
 
         let mut visits = Visits::default();
-        visits.record(&typed, at(2026, 4, 16));
-        assert_eq!(visits.items[0].path, dir.path().join("Notes/a.md"));
+        visits.record(typed.clone(), at(2026, 4, 16));
+        assert_eq!(
+            visits.items[0].location,
+            Location::from(dir.path().join("Notes/a.md"))
+        );
 
         visits.keep_position(&typed, place);
         assert_eq!(visits.position(&typed), Some(place));
@@ -673,7 +698,7 @@ mod tests {
     #[test]
     fn the_list_survives_a_serialisation_roundtrip() {
         let mut visits = Visits::default();
-        visits.record("/notes/today.md", at(2026, 4, 16));
+        visits.record(local("/notes/today.md"), at(2026, 4, 16));
 
         let json = serde_json::to_string_pretty(&visits).unwrap();
         let parsed: Visits = serde_json::from_str(&json).unwrap();
@@ -696,15 +721,15 @@ mod tests {
     fn found(visits: &[Visit], query: &str) -> Vec<String> {
         ranked(visits, &crate::fuzzy::Query::new(query), usize::MAX, None)
             .iter()
-            .map(|visit| crate::utils::paths::short_name(&visit.path))
+            .map(|visit| crate::utils::paths::short_name(&visit.location))
             .collect()
     }
 
     #[test]
     fn an_empty_query_keeps_everything() {
         let visits = vec![
-            Visit::new("/notes/guide.md", at(2026, 4, 16)),
-            Visit::new("/notes/spec.md", at(2026, 4, 15)),
+            Visit::new(local("/notes/guide.md"), at(2026, 4, 16)),
+            Visit::new(local("/notes/spec.md"), at(2026, 4, 15)),
         ];
         assert_eq!(found(&visits, "").len(), 2);
         assert_eq!(found(&visits, "   ").len(), 2);
@@ -713,7 +738,7 @@ mod tests {
     #[test]
     fn case_is_smart_and_the_whole_path_is_the_haystack() {
         let visits = vec![Visit::new(
-            "/home/reader/Arto/docs/Guide.md",
+            local("/home/reader/Arto/docs/Guide.md"),
             at(2026, 4, 16),
         )];
         assert_eq!(found(&visits, "guide").len(), 1);
@@ -726,7 +751,7 @@ mod tests {
     #[test]
     fn every_term_must_appear_in_any_order() {
         let visits = vec![Visit::new(
-            "/home/reader/arto/docs/guide.md",
+            local("/home/reader/arto/docs/guide.md"),
             at(2026, 4, 16),
         )];
         assert_eq!(found(&visits, "guide arto").len(), 1);
@@ -741,8 +766,8 @@ mod tests {
         // the palette opens on this list and the row under the cursor is
         // meant to be the document read before the one on screen.
         let visits = vec![
-            Visit::new("/notes/a-long-name-indeed.md", at(2026, 4, 16)),
-            Visit::new("/n/b.md", at(2026, 4, 15)),
+            Visit::new(local("/notes/a-long-name-indeed.md"), at(2026, 4, 16)),
+            Visit::new(local("/n/b.md"), at(2026, 4, 15)),
         ];
         assert_eq!(
             found(&visits, ""),
@@ -753,9 +778,9 @@ mod tests {
     #[test]
     fn documents_that_score_alike_stay_newest_first() {
         let visits = vec![
-            Visit::new("/notes/b.md", at(2026, 4, 16)),
-            Visit::new("/notes/a.md", at(2026, 4, 15)),
-            Visit::new("/other/c.md", at(2026, 4, 14)),
+            Visit::new(local("/notes/b.md"), at(2026, 4, 16)),
+            Visit::new(local("/notes/a.md"), at(2026, 4, 15)),
+            Visit::new(local("/other/c.md"), at(2026, 4, 14)),
         ];
         assert_eq!(found(&visits, "notes"), vec!["notes/b.md", "notes/a.md"]);
     }
@@ -763,8 +788,8 @@ mod tests {
     #[test]
     fn the_closest_match_comes_first_however_old_it_is() {
         let visits = vec![
-            Visit::new("/notes/g-u-i-d-e-lines.md", at(2026, 4, 16)),
-            Visit::new("/notes/guide.md", at(2026, 4, 15)),
+            Visit::new(local("/notes/g-u-i-d-e-lines.md"), at(2026, 4, 16)),
+            Visit::new(local("/notes/guide.md"), at(2026, 4, 15)),
         ];
         assert_eq!(found(&visits, "guide").first().unwrap(), "notes/guide.md");
     }
@@ -772,8 +797,8 @@ mod tests {
     #[test]
     fn a_ranked_list_is_cut_to_what_was_asked_for() {
         let visits = vec![
-            Visit::new("/notes/a.md", at(2026, 4, 16)),
-            Visit::new("/notes/b.md", at(2026, 4, 15)),
+            Visit::new(local("/notes/a.md"), at(2026, 4, 16)),
+            Visit::new(local("/notes/b.md"), at(2026, 4, 15)),
         ];
         assert_eq!(
             ranked(&visits, &crate::fuzzy::Query::new("notes"), 1, None).len(),
@@ -784,14 +809,14 @@ mod tests {
     #[test]
     fn what_a_caller_is_already_showing_is_left_out() {
         let visits = vec![
-            Visit::new("/notes/a.md", at(2026, 4, 16)),
-            Visit::new("/notes/b.md", at(2026, 4, 15)),
+            Visit::new(local("/notes/a.md"), at(2026, 4, 16)),
+            Visit::new(local("/notes/b.md"), at(2026, 4, 15)),
         ];
         let found = ranked(
             &visits,
             &crate::fuzzy::Query::new("notes"),
             usize::MAX,
-            Some(Path::new("/notes/a.md")),
+            Some(&local("/notes/a.md")),
         );
 
         assert_eq!(found, vec![&visits[1]]);

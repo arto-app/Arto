@@ -2,9 +2,9 @@
 //! (`./other.md#section`), from any entry point: a click on the rendered
 //! link, or the keyboard cursor's open-link action.
 
-use std::path::Path;
-
 use dioxus::prelude::*;
+
+use arto_types::Location;
 
 use crate::link_target::{resolve_document_link, split_link_fragment};
 use crate::scroll_anchor::ScrollAnchor;
@@ -20,19 +20,19 @@ pub enum LinkOpen {
     NewWindow,
 }
 
-/// Open `link`, relative to `current_file`, and scroll to its fragment once
+/// Open `link`, relative to `current`, and scroll to its fragment once
 /// the target has rendered. Returns `false` when the target cannot be
 /// resolved, in which case nothing changes.
 pub fn open_document_link(
     state: &mut AppState,
-    current_file: &Path,
+    current: &Location,
     link: &str,
     how: LinkOpen,
 ) -> bool {
     let (path, fragment) = split_link_fragment(link);
 
-    let Some(canonical_path) = resolve_document_link(current_file, path) else {
-        tracing::warn!(?current_file, path, "Failed to resolve document link");
+    let Some(target) = resolve_document_link(current, path) else {
+        tracing::warn!(%current, path, "Failed to resolve document link");
         return false;
     };
 
@@ -40,29 +40,31 @@ pub fn open_document_link(
     // so the scroll happens right away instead of after the next render.
     // The open file may have been recorded through a symlink, so compare
     // canonical paths.
-    let current_canonical = current_file
-        .canonicalize()
-        .unwrap_or_else(|_| current_file.to_path_buf());
-    if matches!(how, LinkOpen::Here { .. }) && canonical_path == current_canonical {
+    let current_canonical = match current {
+        Location::Local(file) => {
+            Location::Local(file.canonicalize().unwrap_or_else(|_| file.to_path_buf()))
+        }
+    };
+    if matches!(how, LinkOpen::Here { .. }) && target == current_canonical {
         if let Some(fragment) = fragment {
             let _ = document::eval(&scroll_to_heading_js(&fragment));
         }
         return true;
     }
 
-    tracing::debug!(path = ?canonical_path, "Opening document link");
+    tracing::debug!(%target, "Opening document link");
     state.pending_scroll_fragment.set(fragment);
     match how {
         LinkOpen::NewWindow => {
             crate::window::create_main_window_sync(
                 &dioxus::desktop::window(),
-                crate::state::Document::new(canonical_path),
+                crate::state::Document::new(target),
                 crate::window::CreateMainWindowConfigParams::default(),
             );
         }
         LinkOpen::Here { scroll_anchor } => {
             state.save_current_scroll_anchor(scroll_anchor);
-            state.navigate_to_file(canonical_path);
+            state.navigate_to_file(target);
         }
     }
     true

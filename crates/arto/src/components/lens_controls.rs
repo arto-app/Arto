@@ -418,7 +418,7 @@ mod tests {
             label: label.to_string(),
             display,
             scope: Scope::Document,
-            path: PathBuf::from("/a.md"),
+            location: PathBuf::from("/a.md").into(),
             generation: 1,
             token: 1,
             total: 12,

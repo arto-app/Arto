@@ -207,16 +207,18 @@ pub(super) fn copy_link_path_from_cursor() {
 }
 
 pub(super) fn copy_current_file_path(state: &AppState) {
-    if let Some(file) = get_current_file(state) {
+    if let Some(location) = get_current_location(state) {
+        let Location::Local(file) = location;
         crate::utils::clipboard::copy_text(file.to_string_lossy());
         show_action_feedback(&t!("keybindings.feedback.copied"));
     }
 }
 
 pub(super) fn copy_file_path_with_line(state: &AppState, is_range: bool) {
-    let Some(file) = get_current_file(state) else {
+    let Some(location) = get_current_location(state) else {
         return;
     };
+    let Location::Local(file) = location;
     spawn_detached(async move {
         let js =
             "(() => { dioxus.send(window.Arto?.contentCursor?.getSourceLineRange() ?? null); })()";
@@ -231,9 +233,10 @@ pub(super) fn copy_file_path_with_line(state: &AppState, is_range: bool) {
 }
 
 pub(super) fn copy_markdown_source(state: &AppState) {
-    let Some(file) = get_current_file(state) else {
+    let Some(location) = get_current_location(state) else {
         return;
     };
+    let Location::Local(file) = location;
     spawn_detached(async move {
         #[derive(serde::Deserialize)]
         struct MarkdownSourceRequest {

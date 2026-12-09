@@ -1,8 +1,8 @@
 //! A document's name, as every list of documents draws it.
 
 use crate::components::matched::Spans;
+use arto_types::Location;
 use dioxus::prelude::*;
-use std::path::PathBuf;
 
 /// `samples/README.md`, with the folder set a step quieter than the file.
 ///
@@ -22,8 +22,8 @@ use std::path::PathBuf;
 /// not "a match with no marks" but no matching at all, and the name is the
 /// plain text it always was.
 #[component]
-pub fn DocumentName(path: PathBuf, #[props(default)] query: String) -> Element {
-    let (folder, name) = crate::utils::paths::split_name(&path);
+pub fn DocumentName(location: Location, #[props(default)] query: String) -> Element {
+    let (folder, name) = crate::utils::paths::split_name(&location);
 
     let query = crate::fuzzy::Query::new(&query);
     if query.is_empty() {

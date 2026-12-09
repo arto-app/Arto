@@ -4,10 +4,10 @@
 //! tree with it — and a bookmarked *file* is a starred document, which the
 //! Starred face lists. Nothing is in both, so keeping them apart on disk would
 //! buy nothing and cost a second list to keep in step; the two faces are the
-//! two halves of this one, told apart by what the path points at.
+//! two halves of this one, told apart by what the location points at.
 //!
-//! Every path that goes in is repaired to the spelling its own folders use
-//! ([`crate::utils::paths::true_spelling`]), because everything asked of this
+//! Every location that goes in is repaired to the spelling its own folders use
+//! ([`crate::utils::paths::true_location`]), because everything asked of this
 //! list — is it bookmarked, remove it, move it beside that one — compares
 //! paths, and a caller that spelled one differently gets "no" to all of them.
 //!
@@ -15,24 +15,26 @@
 //! list is the app's, not a window's.
 
 use crate::utils::data_store::{app_data_file, JsonFile, Shared};
-use crate::utils::paths::true_spelling;
+use crate::utils::paths::true_location;
+use arto_types::Location;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::LazyLock;
 
 /// A single bookmark: a file starred, or a folder kept as a place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Bookmark {
-    /// Path to the bookmarked file or directory
-    pub path: PathBuf,
+    /// The bookmarked document or directory
+    #[serde(rename = "path")]
+    pub location: Location,
     /// Custom display name (if None, use file/directory name)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 }
 
 impl Bookmark {
-    /// Create a new bookmark with the given path.
+    /// Create a new bookmark of the given location.
     ///
     /// Spelled by its own folders. Everything that answers a question about
     /// this list — is it bookmarked, remove it, move it beside that one —
@@ -40,21 +42,25 @@ impl Bookmark {
     /// stored entry gets "no" to every one of those questions. Only what goes
     /// in is repaired: what comes back out is then already right, so nothing
     /// on a render path has to touch the filesystem.
-    pub fn new(path: impl Into<PathBuf>) -> Self {
+    pub fn new(location: impl Into<Location>) -> Self {
         Self {
-            path: true_spelling(&path.into()),
+            location: true_location(&location.into()),
             name: None,
         }
     }
 
     /// Check if this bookmark points to a directory
     pub fn is_dir(&self) -> bool {
-        self.path.is_dir()
+        match &self.location {
+            Location::Local(path) => path.is_dir(),
+        }
     }
 
-    /// Check if the bookmarked path exists
+    /// Check if the bookmarked document or directory exists
     pub fn exists(&self) -> bool {
-        self.path.exists()
+        match &self.location {
+            Location::Local(path) => path.exists(),
+        }
     }
 }
 
@@ -79,7 +85,9 @@ impl Bookmarks {
         self.items
             .iter()
             .filter(|bookmark| bookmark.is_dir())
-            .map(|bookmark| bookmark.path.clone())
+            .map(|bookmark| match &bookmark.location {
+                Location::Local(path) => path.clone(),
+            })
             .collect()
     }
 
@@ -97,29 +105,29 @@ impl Bookmarks {
                 .items
                 .into_iter()
                 .map(|item| Bookmark {
-                    path: true_spelling(&item.path),
+                    location: true_location(&item.location),
                     ..item
                 })
-                .filter(|item| seen.insert(item.path.clone()))
+                .filter(|item| seen.insert(item.location.clone()))
                 .collect(),
         }
     }
 
-    /// Remove a bookmark by path
-    pub fn remove(&mut self, path: &Path) {
-        self.items.retain(|b| b.path != path);
+    /// Remove a bookmark by location
+    pub fn remove(&mut self, location: &Location) {
+        self.items.retain(|b| b.location != *location);
     }
 
     /// Toggle bookmark (add if not present, remove if present)
     ///
-    /// Returns `true` if the path is now bookmarked, `false` if removed.
-    pub fn toggle(&mut self, path: impl Into<PathBuf>) -> bool {
-        let path = true_spelling(&path.into());
-        if self.contains(&path) {
-            self.remove(&path);
+    /// Returns `true` if the location is now bookmarked, `false` if removed.
+    pub fn toggle(&mut self, location: impl Into<Location>) -> bool {
+        let location = true_location(&location.into());
+        if self.contains(&location) {
+            self.remove(&location);
             false
         } else {
-            self.items.push(Bookmark::new(path));
+            self.items.push(Bookmark::new(location));
             true
         }
     }
@@ -132,9 +140,9 @@ impl Bookmarks {
     /// than appearing twice.
     ///
     /// Returns `true` if `old` was there to replace.
-    pub fn replace(&mut self, old: &Path, new: impl Into<PathBuf>) -> bool {
+    pub fn replace(&mut self, old: &Location, new: impl Into<Location>) -> bool {
         let new = new.into();
-        let Some(index) = self.items.iter().position(|item| item.path == old) else {
+        let Some(index) = self.items.iter().position(|item| item.location == *old) else {
             return false;
         };
         if self.contains(&new) {
@@ -145,14 +153,14 @@ impl Bookmarks {
         true
     }
 
-    /// Check if a path is already bookmarked
-    pub fn contains(&self, path: &Path) -> bool {
-        self.items.iter().any(|b| b.path == path)
+    /// Check if a location is already bookmarked
+    pub fn contains(&self, location: &Location) -> bool {
+        self.items.iter().any(|b| b.location == *location)
     }
 
     /// Move one bookmark to just before or just after another.
     ///
-    /// Named by path rather than by position, because the list is drawn in
+    /// Named by location rather than by position, because the list is drawn in
     /// more than one place and never all of it: the tree's places are the
     /// directories out of this list, so a row's position on screen is not its
     /// position here.
@@ -162,15 +170,15 @@ impl Bookmarks {
     /// say "last".
     ///
     /// Returns `true` if the list changed.
-    pub fn move_to(&mut self, moved: &Path, target: &Path, after: bool) -> bool {
+    pub fn move_to(&mut self, moved: &Location, target: &Location, after: bool) -> bool {
         if moved == target {
             return false;
         }
-        let Some(from) = self.items.iter().position(|item| item.path == moved) else {
+        let Some(from) = self.items.iter().position(|item| item.location == *moved) else {
             return false;
         };
         let item = self.items.remove(from);
-        match self.items.iter().position(|item| item.path == target) {
+        match self.items.iter().position(|item| item.location == *target) {
             Some(at) => self.items.insert(at + usize::from(after), item),
             None => {
                 self.items.insert(from, item);
@@ -182,10 +190,10 @@ impl Bookmarks {
 
     // Test-only methods
     #[cfg(test)]
-    pub fn add(&mut self, path: impl Into<PathBuf>) {
-        let path = path.into();
-        if !self.contains(&path) {
-            self.items.push(Bookmark::new(path));
+    pub fn add(&mut self, location: impl Into<Location>) {
+        let location = location.into();
+        if !self.contains(&location) {
+            self.items.push(Bookmark::new(location));
         }
     }
 
@@ -206,15 +214,17 @@ pub static BOOKMARKS: LazyLock<Shared<Bookmarks>> = LazyLock::new(|| {
 
 /// Toggle a bookmark and broadcast the change.
 ///
-/// Returns `true` if the path is now bookmarked, `false` if removed.
-pub fn toggle_bookmark(path: impl AsRef<Path>) -> bool {
-    BOOKMARKS.update(|bookmarks| (bookmarks.toggle(path.as_ref().to_path_buf()), true))
+/// Returns `true` if the location is now bookmarked, `false` if removed.
+pub fn toggle_bookmark(location: impl Into<Location>) -> bool {
+    let location = location.into();
+    BOOKMARKS.update(|bookmarks| (bookmarks.toggle(location), true))
 }
 
-/// Replace a bookmark with another path and broadcast the change.
-pub fn replace_bookmark(old: &Path, new: impl AsRef<Path>) -> bool {
+/// Replace a bookmark with another location and broadcast the change.
+pub fn replace_bookmark(old: &Location, new: impl Into<Location>) -> bool {
+    let new = new.into();
     BOOKMARKS.update(|bookmarks| {
-        let replaced = bookmarks.replace(old, new.as_ref().to_path_buf());
+        let replaced = bookmarks.replace(old, new);
         (replaced, replaced)
     })
 }
@@ -222,7 +232,7 @@ pub fn replace_bookmark(old: &Path, new: impl AsRef<Path>) -> bool {
 /// Move a bookmark beside another and broadcast the change.
 ///
 /// Returns `true` if the list changed.
-pub fn move_bookmark(moved: &Path, target: &Path, after: bool) -> bool {
+pub fn move_bookmark(moved: &Location, target: &Location, after: bool) -> bool {
     BOOKMARKS.update(|bookmarks| {
         let moved = bookmarks.move_to(moved, target, after);
         (moved, moved)
@@ -232,7 +242,12 @@ pub fn move_bookmark(moved: &Path, target: &Path, after: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     use tempfile::TempDir;
+
+    fn local(path: &str) -> Location {
+        Location::from(Path::new(path))
+    }
 
     /// The list as written down. `places()` reads the filesystem to tell a
     /// folder from a file, which these paths are neither of.
@@ -240,7 +255,7 @@ mod tests {
         bookmarks
             .items
             .iter()
-            .map(|item| item.path.to_string_lossy().to_string())
+            .map(|item| item.location.to_string())
             .collect()
     }
 
@@ -256,7 +271,7 @@ mod tests {
         let loaded = Bookmarks {
             items: vec![
                 Bookmark::new(dir.path().join("Notes")),
-                Bookmark::new("/elsewhere"),
+                Bookmark::new(local("/elsewhere")),
                 Bookmark::new(dir.path().join("notes")),
             ],
         }
@@ -274,11 +289,11 @@ mod tests {
     #[test]
     fn moving_a_bookmark_after_another_puts_it_there() {
         let mut bookmarks = Bookmarks::default();
-        bookmarks.add("/a");
-        bookmarks.add("/b");
-        bookmarks.add("/c");
+        bookmarks.add(local("/a"));
+        bookmarks.add(local("/b"));
+        bookmarks.add(local("/c"));
 
-        assert!(bookmarks.move_to(Path::new("/a"), Path::new("/c"), true));
+        assert!(bookmarks.move_to(&local("/a"), &local("/c"), true));
 
         assert_eq!(paths(&bookmarks), vec!["/b", "/c", "/a"]);
     }
@@ -286,11 +301,11 @@ mod tests {
     #[test]
     fn moving_a_bookmark_before_another_puts_it_there() {
         let mut bookmarks = Bookmarks::default();
-        bookmarks.add("/a");
-        bookmarks.add("/b");
-        bookmarks.add("/c");
+        bookmarks.add(local("/a"));
+        bookmarks.add(local("/b"));
+        bookmarks.add(local("/c"));
 
-        assert!(bookmarks.move_to(Path::new("/c"), Path::new("/a"), false));
+        assert!(bookmarks.move_to(&local("/c"), &local("/a"), false));
 
         assert_eq!(paths(&bookmarks), vec!["/c", "/a", "/b"]);
     }
@@ -300,11 +315,11 @@ mod tests {
         // The tree's places are the directories out of this list, so the row
         // above one of them on screen need not be the entry above it here.
         let mut bookmarks = Bookmarks::default();
-        bookmarks.add("/dir-a");
-        bookmarks.add("/note.md");
-        bookmarks.add("/dir-b");
+        bookmarks.add(local("/dir-a"));
+        bookmarks.add(local("/note.md"));
+        bookmarks.add(local("/dir-b"));
 
-        assert!(bookmarks.move_to(Path::new("/dir-b"), Path::new("/dir-a"), false));
+        assert!(bookmarks.move_to(&local("/dir-b"), &local("/dir-a"), false));
 
         assert_eq!(paths(&bookmarks), vec!["/dir-b", "/dir-a", "/note.md"]);
     }
@@ -312,31 +327,31 @@ mod tests {
     #[test]
     fn moving_a_bookmark_onto_itself_changes_nothing() {
         let mut bookmarks = Bookmarks::default();
-        bookmarks.add("/a");
-        bookmarks.add("/b");
+        bookmarks.add(local("/a"));
+        bookmarks.add(local("/b"));
 
-        assert!(!bookmarks.move_to(Path::new("/a"), Path::new("/a"), true));
+        assert!(!bookmarks.move_to(&local("/a"), &local("/a"), true));
         assert_eq!(paths(&bookmarks), vec!["/a", "/b"]);
     }
 
     #[test]
     fn moving_a_bookmark_that_is_not_there_leaves_the_list_alone() {
         let mut bookmarks = Bookmarks::default();
-        bookmarks.add("/a");
-        bookmarks.add("/b");
+        bookmarks.add(local("/a"));
+        bookmarks.add(local("/b"));
 
-        assert!(!bookmarks.move_to(Path::new("/a"), Path::new("/gone"), true));
+        assert!(!bookmarks.move_to(&local("/a"), &local("/gone"), true));
         assert_eq!(paths(&bookmarks), vec!["/a", "/b"]);
     }
 
     #[test]
     fn replacing_a_place_keeps_its_position() {
         let mut bookmarks = Bookmarks::default();
-        bookmarks.add("/a");
-        bookmarks.add("/w/arto/docs");
-        bookmarks.add("/b");
+        bookmarks.add(local("/a"));
+        bookmarks.add(local("/w/arto/docs"));
+        bookmarks.add(local("/b"));
 
-        assert!(bookmarks.replace(Path::new("/w/arto/docs"), "/w/arto"));
+        assert!(bookmarks.replace(&local("/w/arto/docs"), local("/w/arto")));
 
         assert_eq!(paths(&bookmarks), vec!["/a", "/w/arto", "/b"]);
     }
@@ -344,10 +359,10 @@ mod tests {
     #[test]
     fn replacing_a_place_with_one_already_listed_only_removes_it() {
         let mut bookmarks = Bookmarks::default();
-        bookmarks.add("/w/arto");
-        bookmarks.add("/w/arto/docs");
+        bookmarks.add(local("/w/arto"));
+        bookmarks.add(local("/w/arto/docs"));
 
-        assert!(bookmarks.replace(Path::new("/w/arto/docs"), "/w/arto"));
+        assert!(bookmarks.replace(&local("/w/arto/docs"), local("/w/arto")));
 
         assert_eq!(paths(&bookmarks), vec!["/w/arto"]);
     }
@@ -355,9 +370,9 @@ mod tests {
     #[test]
     fn replacing_a_place_that_is_not_there_changes_nothing() {
         let mut bookmarks = Bookmarks::default();
-        bookmarks.add("/a");
+        bookmarks.add(local("/a"));
 
-        assert!(!bookmarks.replace(Path::new("/b"), "/c"));
+        assert!(!bookmarks.replace(&local("/b"), local("/c")));
         assert_eq!(paths(&bookmarks), vec!["/a"]);
     }
 
@@ -370,7 +385,7 @@ mod tests {
         let existing = Bookmark::new(&file_path);
         assert!(existing.exists());
 
-        let non_existing = Bookmark::new("/non/existent/path.md");
+        let non_existing = Bookmark::new(local("/non/existent/path.md"));
         assert!(!non_existing.exists());
     }
 
@@ -378,20 +393,20 @@ mod tests {
     fn test_bookmarks_add_remove() {
         let mut bookmarks = Bookmarks::default();
 
-        bookmarks.add("/path/to/file1.md");
+        bookmarks.add(local("/path/to/file1.md"));
         assert_eq!(bookmarks.len(), 1);
-        assert!(bookmarks.contains(Path::new("/path/to/file1.md")));
+        assert!(bookmarks.contains(&local("/path/to/file1.md")));
 
         // Adding same path again should not duplicate
-        bookmarks.add("/path/to/file1.md");
+        bookmarks.add(local("/path/to/file1.md"));
         assert_eq!(bookmarks.len(), 1);
 
-        bookmarks.add("/path/to/file2.md");
+        bookmarks.add(local("/path/to/file2.md"));
         assert_eq!(bookmarks.len(), 2);
 
-        bookmarks.remove(Path::new("/path/to/file1.md"));
+        bookmarks.remove(&local("/path/to/file1.md"));
         assert_eq!(bookmarks.len(), 1);
-        assert!(!bookmarks.contains(Path::new("/path/to/file1.md")));
+        assert!(!bookmarks.contains(&local("/path/to/file1.md")));
     }
 
     #[test]
@@ -399,27 +414,36 @@ mod tests {
         let mut bookmarks = Bookmarks::default();
 
         // Toggle on
-        let result = bookmarks.toggle("/path/to/file.md");
+        let result = bookmarks.toggle(local("/path/to/file.md"));
         assert!(result);
-        assert!(bookmarks.contains(Path::new("/path/to/file.md")));
+        assert!(bookmarks.contains(&local("/path/to/file.md")));
 
         // Toggle off
-        let result = bookmarks.toggle("/path/to/file.md");
+        let result = bookmarks.toggle(local("/path/to/file.md"));
         assert!(!result);
-        assert!(!bookmarks.contains(Path::new("/path/to/file.md")));
+        assert!(!bookmarks.contains(&local("/path/to/file.md")));
     }
 
     #[test]
     fn test_bookmarks_serialization() {
         let mut bookmarks = Bookmarks::default();
-        bookmarks.add("/path/to/file.md");
+        bookmarks.add(local("/path/to/file.md"));
         bookmarks.items[0].name = Some("My File".to_string());
 
         let json = serde_json::to_string_pretty(&bookmarks).unwrap();
         let parsed: Bookmarks = serde_json::from_str(&json).unwrap();
 
         assert_eq!(parsed.items.len(), 1);
-        assert_eq!(parsed.items[0].path, PathBuf::from("/path/to/file.md"));
+        assert_eq!(parsed.items[0].location, local("/path/to/file.md"));
         assert_eq!(parsed.items[0].name, Some("My File".to_string()));
+    }
+
+    #[test]
+    fn a_bookmark_written_as_a_path_reads_back_as_a_file_and_is_written_the_same_way() {
+        let json = r#"{"items":[{"path":"/path/to/file.md","name":"My File"}]}"#;
+        let bookmarks: Bookmarks = serde_json::from_str(json).unwrap();
+
+        assert_eq!(bookmarks.items[0].location, local("/path/to/file.md"));
+        assert_eq!(serde_json::to_string(&bookmarks).unwrap(), json);
     }
 }

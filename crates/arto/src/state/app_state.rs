@@ -71,7 +71,7 @@ pub struct AppState {
     /// `focus_mode.rs`. Per window and never persisted, like the palette.
     pub focus_mode: Signal<bool>,
     /// The document focus mode was entered on; going to another ends it.
-    pub focus_document: Signal<Option<std::path::PathBuf>>,
+    pub focus_document: Signal<Option<arto_types::Location>>,
     pub sidebar: Signal<Sidebar>,
     /// Headings of the document being read, drawn as the contents gutter
     /// beside it.

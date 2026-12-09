@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use arto_lsp::WindowKey;
+use arto_types::Location;
 
 use crate::state::AppState;
 
@@ -344,9 +345,9 @@ pub(crate) fn resolve_directory(
     document: &Document,
 ) -> Option<PathBuf> {
     params_directory.or_else(|| {
-        document
-            .file()
-            .and_then(|path| path.parent().map(|parent| parent.to_path_buf()))
+        document.location().and_then(|location| match location {
+            Location::Local(path) => path.parent().map(|parent| parent.to_path_buf()),
+        })
     })
 }
 

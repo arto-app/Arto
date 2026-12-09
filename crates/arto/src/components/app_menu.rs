@@ -14,7 +14,7 @@ pub fn AppMenu(on_close: EventHandler<()>) -> Element {
     let shortcut = |action| crate::keybindings::shortcut_hint_for_global_action(action);
 
     // Get information on the currently open file (for invalidation determination)
-    let current_file = state.current_file();
+    let current_file = state.current_location();
     let has_file = current_file.is_some();
     // A path is not a document: one that failed to load has the first and not
     // the second, and focus mode needs something to read.
@@ -76,11 +76,11 @@ pub fn AppMenu(on_close: EventHandler<()>) -> Element {
                 } }
                 ContextMenuSeparator {}
                 ContextMenuItem { label: t!("app_menu.file.copy_file_path").to_string(), shortcut: shortcut("clipboard.copy_file_path"), icon: Some(IconName::Copy), disabled: !has_file, on_click: { let f = current_file.clone(); move |_| {
-                    if let Some(file) = &f { crate::utils::clipboard::copy_text(file.to_string_lossy()); }
+                    if let Some(location) = &f { let arto_types::Location::Local(file) = location; crate::utils::clipboard::copy_text(file.to_string_lossy()); }
                     close();
                 } } }
                 ContextMenuItem { label: t!("app_menu.file.reveal_in_finder").to_string(), shortcut: shortcut("file.reveal_in_finder"), icon: Some(IconName::Folder), disabled: !has_file, on_click: { let f = current_file.clone(); move |_| {
-                    if let Some(file) = &f { crate::utils::file_operations::reveal_in_finder(file); }
+                    if let Some(location) = &f { let arto_types::Location::Local(file) = location; crate::utils::file_operations::reveal_in_finder(file); }
                     close();
                 } } }
                 ContextMenuSeparator {}

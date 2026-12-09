@@ -80,8 +80,8 @@ pub fn App(
         // A document a window is born with — from the command line, from the
         // Finder, from "Open in New Window" — was read just as much as one
         // opened later, and the history is the list of what has been read.
-        if let Some(file) = document.file() {
-            crate::visits::record_visit(file);
+        if let Some(location) = document.location() {
+            crate::visits::record_visit(location.clone());
         }
         app_state.document.set(document);
         app_state.content_full_width.set(content_full_width);

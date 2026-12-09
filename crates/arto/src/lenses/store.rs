@@ -18,12 +18,13 @@
 //! opens them again with the document.
 
 use crate::utils::data_store::{evict, record_file_name, touch, write_atomically};
+use arto_types::Location;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::LazyLock;
 
 /// How much the records may take on disk, together.
@@ -146,7 +147,7 @@ impl Store {
 
     /// What `lens_id` answered about `document`, empty when it answered
     /// nothing yet or the record cannot be read.
-    pub(crate) fn load(&self, document: &Path, lens_id: &str) -> Record {
+    pub(crate) fn load(&self, document: &Location, lens_id: &str) -> Record {
         let path = self.record_path(document, lens_id);
         let record = fs::read(&path)
             .ok()
@@ -161,7 +162,12 @@ impl Store {
     }
 
     /// Keep `record` as what `lens_id` answered about `document`.
-    pub(crate) fn save(&self, document: &Path, lens_id: &str, record: &Record) -> io::Result<()> {
+    pub(crate) fn save(
+        &self,
+        document: &Location,
+        lens_id: &str,
+        record: &Record,
+    ) -> io::Result<()> {
         let record = Record {
             version: VERSION,
             entries: record.entries.clone(),
@@ -173,7 +179,7 @@ impl Store {
     }
 
     /// The lenses `document` had open, in the order they were opened.
-    pub(crate) fn remembered(&self, document: &Path) -> Vec<RememberedLens> {
+    pub(crate) fn remembered(&self, document: &Location) -> Vec<RememberedLens> {
         let _guard = self.open_lock.lock();
         self.open_list()
             .remove(&document_name(document))
@@ -183,7 +189,7 @@ impl Store {
     /// Note that `document` has `lens_id` open, `shown` or hidden. A lens
     /// shown goes last, as the one shown most lately; one hidden keeps its
     /// place.
-    pub(crate) fn remember(&self, document: &Path, lens_id: &str, shown: bool) {
+    pub(crate) fn remember(&self, document: &Location, lens_id: &str, shown: bool) {
         self.change_open_list(document, |lenses| {
             let lens = RememberedLens {
                 id: lens_id.to_string(),
@@ -201,13 +207,13 @@ impl Store {
     }
 
     /// Note that `document` no longer has `lens_id` open.
-    pub(crate) fn forget(&self, document: &Path, lens_id: &str) {
+    pub(crate) fn forget(&self, document: &Location, lens_id: &str) {
         self.change_open_list(document, |lenses| lenses.retain(|lens| lens.id != lens_id));
     }
 
     /// Delete what `lens_id` answered about `document`, and forget that the
     /// document had it open.
-    pub(crate) fn delete(&self, document: &Path, lens_id: &str) {
+    pub(crate) fn delete(&self, document: &Location, lens_id: &str) {
         let path = self.record_path(document, lens_id);
         if let Err(error) = fs::remove_file(&path) {
             if error.kind() != io::ErrorKind::NotFound {
@@ -217,7 +223,7 @@ impl Store {
         self.forget(document, lens_id);
     }
 
-    fn change_open_list(&self, document: &Path, change: impl FnOnce(&mut Vec<RememberedLens>)) {
+    fn change_open_list(&self, document: &Location, change: impl FnOnce(&mut Vec<RememberedLens>)) {
         let _guard = self.open_lock.lock();
         let mut list = self.open_list();
         let name = document_name(document);
@@ -247,7 +253,7 @@ impl Store {
             .unwrap_or_default()
     }
 
-    fn record_path(&self, document: &Path, lens_id: &str) -> PathBuf {
+    fn record_path(&self, document: &Location, lens_id: &str) -> PathBuf {
         self.root.join(record_file_name(
             &[&document_name(document), lens_id],
             "json",
@@ -256,8 +262,10 @@ impl Store {
 }
 
 /// What a document is filed under: its path as the page names it.
-fn document_name(document: &Path) -> String {
-    document.to_string_lossy().into_owned()
+fn document_name(document: &Location) -> String {
+    match document {
+        Location::Local(path) => path.to_string_lossy().into_owned(),
+    }
 }
 
 fn hex(bytes: &Key) -> String {
@@ -267,6 +275,11 @@ fn hex(bytes: &Key) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+
+    fn local(path: &str) -> Location {
+        Location::from(Path::new(path))
+    }
 
     const DOC: &str = "/notes/a.md";
 
@@ -284,17 +297,17 @@ mod tests {
         let mut record = Record::default();
         record.put("document", &key(1), "訳");
         store(&dir, MAX_BYTES)
-            .save(Path::new(DOC), "translate", &record)
+            .save(&local(DOC), "translate", &record)
             .unwrap();
 
-        let again = store(&dir, MAX_BYTES).load(Path::new(DOC), "translate");
+        let again = store(&dir, MAX_BYTES).load(&local(DOC), "translate");
 
         assert_eq!(again.fresh(&key(1)), Some("訳"));
         assert!(store(&dir, MAX_BYTES)
-            .load(Path::new(DOC), "summarize")
+            .load(&local(DOC), "summarize")
             .is_empty());
         assert!(store(&dir, MAX_BYTES)
-            .load(Path::new("/notes/b.md"), "translate")
+            .load(&local("/notes/b.md"), "translate")
             .is_empty());
     }
 
@@ -304,9 +317,9 @@ mod tests {
         let store = store(&dir, MAX_BYTES);
         let mut record = Record::default();
         record.put("document", &key(1), "訳");
-        store.save(Path::new(DOC), "translate", &record).unwrap();
+        store.save(&local(DOC), "translate", &record).unwrap();
 
-        assert_eq!(store.load(Path::new(DOC), "translate"), record);
+        assert_eq!(store.load(&local(DOC), "translate"), record);
     }
 
     #[test]
@@ -355,10 +368,10 @@ mod tests {
     fn a_record_that_cannot_be_read_is_empty() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir, MAX_BYTES);
-        let path = store.record_path(Path::new(DOC), "translate");
+        let path = store.record_path(&local(DOC), "translate");
         fs::write(&path, b"{ not json").unwrap();
 
-        assert!(store.load(Path::new(DOC), "translate").is_empty());
+        assert!(store.load(&local(DOC), "translate").is_empty());
     }
 
     #[test]
@@ -369,15 +382,15 @@ mod tests {
         let mut record = Record::default();
         record.put("document", &key(1), &big);
         for document in ["/a.md", "/b.md", "/c.md"] {
-            store.save(Path::new(document), "l", &record).unwrap();
+            store.save(&local(document), "l", &record).unwrap();
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
 
-        assert!(store.load(Path::new("/a.md"), "l").is_empty());
-        assert!(!store.load(Path::new("/c.md"), "l").is_empty());
+        assert!(store.load(&local("/a.md"), "l").is_empty());
+        assert!(!store.load(&local("/c.md"), "l").is_empty());
     }
 
-    fn remembered(store: &Store, doc: &Path) -> Vec<(String, bool)> {
+    fn remembered(store: &Store, doc: &Location) -> Vec<(String, bool)> {
         store
             .remembered(doc)
             .into_iter()
@@ -389,7 +402,7 @@ mod tests {
     fn the_lenses_a_document_had_open_are_remembered_shown_last() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir, MAX_BYTES);
-        let doc = Path::new(DOC);
+        let doc = &local(DOC);
 
         store.remember(doc, "translate", true);
         store.remember(doc, "terms", true);
@@ -411,14 +424,14 @@ mod tests {
 
         store.forget(doc, "terms");
         assert_eq!(remembered(&store, doc), [("translate".to_string(), true)]);
-        assert!(store.remembered(Path::new("/other.md")).is_empty());
+        assert!(store.remembered(&local("/other.md")).is_empty());
     }
 
     #[test]
     fn deleting_a_lens_s_answers_forgets_it_too() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir, MAX_BYTES);
-        let doc = Path::new(DOC);
+        let doc = &local(DOC);
         let mut record = Record::default();
         record.put("document", &key(1), "訳");
         store.save(doc, "translate", &record).unwrap();
