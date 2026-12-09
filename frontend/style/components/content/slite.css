@@ -1,0 +1,35 @@
+/* Slite exports subdocuments separately from a page's Markdown body. */
+.markdown-body .slite-children {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+/* The renderer replaces document anchors with .md-link spans. */
+.markdown-body .slite-children > a,
+.markdown-body .slite-children > .md-link,
+.markdown-body .slite-child-link {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 5px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--link-color);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.markdown-body .slite-children > :is(a, .md-link):hover {
+  background: var(--hover-bg);
+  text-decoration: underline;
+}
+
+.markdown-body .slite-children > :is(a, .md-link):focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}

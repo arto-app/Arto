@@ -1096,6 +1096,17 @@
           "description": "What the panel calls the source.",
           "type": "string"
         },
+        "driver": {
+          "description": "A driver included in Arto. Omit `command` when choosing one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BuiltinDriver"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "command": {
           "description": "The driver to start: the program, then its arguments. It is run as\nis, without a shell.",
           "type": "array",
@@ -1109,10 +1120,16 @@
       },
       "required": [
         "id",
-        "label",
-        "command"
+        "label"
       ],
       "additionalProperties": false
+    },
+    "BuiltinDriver": {
+      "description": "Drivers included in the application, requiring no separate executable.",
+      "type": "string",
+      "enum": [
+        "slite"
+      ]
     }
   }
 }

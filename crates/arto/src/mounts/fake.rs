@@ -257,6 +257,7 @@ impl Connector for Unstartable {
 
 pub(crate) fn mount(id: &str) -> Mount {
     Mount {
+        driver: None,
         id: id.into(),
         label: id.to_uppercase(),
         command: vec!["wiki-driver".into()],

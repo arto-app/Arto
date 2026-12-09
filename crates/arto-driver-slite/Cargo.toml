@@ -1,0 +1,33 @@
+[package]
+name = "arto-driver-slite"
+description = "A driver that brings a Slite workspace into Arto, read only"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords = ["arto", "driver", "slite"]
+categories = ["command-line-utilities"]
+# Part of the app, not a library others build on: only the renderer,
+# released from arto-app/arto-markdown, is published.
+publish = false
+
+[[bin]]
+name = "arto-driver-slite"
+path = "src/main.rs"
+
+[dependencies]
+arto-driver.workspace = true
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+percent-encoding = "2.3.2"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+ureq = "3.5.2"
+
+[dev-dependencies]
+indoc.workspace = true

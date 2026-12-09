@@ -10,6 +10,19 @@ use std::time::Duration;
 use tempfile::TempDir;
 
 #[test]
+fn changing_credentials_restarts_the_driver_and_forgets_its_answers() {
+    let wiki = signed_in_wiki();
+    wiki.registry.root("wiki").unwrap();
+    wiki.registry.children(&at("")).unwrap();
+    assert!(wiki.registry.cached_children(&at("")).is_some());
+    wiki.registry.restart("wiki");
+    assert_eq!(wiki.registry.status("wiki"), Some(MountStatus::Idle));
+    assert!(wiki.registry.cached_children(&at("")).is_none());
+    wiki.registry.root("wiki").unwrap();
+    assert_eq!(wiki.probe.connects.load(Ordering::SeqCst), 2);
+}
+
+#[test]
 fn a_driver_is_started_once_on_first_use() {
     let wiki = signed_in_wiki();
     assert_eq!(wiki.registry.status("wiki"), Some(MountStatus::Idle));

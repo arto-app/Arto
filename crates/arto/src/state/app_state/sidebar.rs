@@ -669,14 +669,18 @@ mod tests {
     }
 
     #[test]
-    fn the_tree_s_roots_are_the_window_s_folder_then_the_places() {
+    fn the_local_roots_are_the_window_s_folder_then_the_places() {
         let sidebar = Sidebar {
             roots: Roots::new(vec![PathBuf::from("/place")], vec![PathBuf::from("/here")]),
             ..Default::default()
         };
 
         assert_eq!(
-            sidebar.tree_roots(),
+            sidebar
+                .tree_roots()
+                .into_iter()
+                .filter(|(group, _)| matches!(group, Group::Current | Group::Bookmark))
+                .collect::<Vec<_>>(),
             [
                 (Group::Current, local("/here")),
                 (Group::Bookmark, local("/place")),

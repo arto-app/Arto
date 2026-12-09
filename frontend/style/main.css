@@ -44,6 +44,7 @@
 @import url("./components/content/content-cursor.css");
 @import url("./components/content/changes.css");
 @import url("./components/content/task-ticks.css");
+@import url("./components/content/slite.css");
 
 /* Special windows */
 @import url("./components/viewer-window.css");
