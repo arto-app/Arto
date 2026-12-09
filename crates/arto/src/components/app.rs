@@ -125,6 +125,8 @@ pub fn App(
         }
     });
 
+    crate::builtin::use_host();
+
     // Track drag-and-drop hover state
     let mut is_dragging = use_signal(|| false);
 

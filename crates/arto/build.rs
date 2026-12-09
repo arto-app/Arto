@@ -77,7 +77,12 @@ fn compress_frontend() {
     }
 
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR is set by cargo"));
-    for name in ["main.js", "main.css"] {
+    for name in [
+        "main.js",
+        "main.css",
+        "translation.wasm",
+        "translation-compat.wasm",
+    ] {
         let source = Path::new("assets/frontend").join(name);
         println!("cargo:rerun-if-changed={}", source.display());
         compress(&source, &out_dir.join(format!("{name}.gz")));

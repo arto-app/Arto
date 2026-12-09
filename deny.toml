@@ -64,6 +64,8 @@ wildcards = "allow"
 
 [sources]
 unknown-registry = "deny"
-# Every dependency comes from crates.io; a git source in the lockfile means
-# a fork someone has to keep following, so it has to be argued for here.
+# Git dependencies must be pinned and justified here.
 unknown-git = "deny"
+# 0.1.161 cannot load the official PLaMo 3 tokenizer. The pinned upstream
+# revision in arto/Cargo.toml includes support; use crates.io once released.
+allow-git = ["https://github.com/utilityai/llama-cpp-rs"]

@@ -105,9 +105,23 @@ impl Translated for SecretsError {
     }
 }
 
+impl Translated for crate::builtin::Error {
+    fn translated_in(&self, locale: &str) -> String {
+        match self {
+            Self::NotDownloaded => t!("builtin.not_downloaded", locale = locale).into_owned(),
+            Self::HostUnavailable => t!("builtin.host_unavailable", locale = locale).into_owned(),
+            Self::Runtime(reason) => {
+                t!("builtin.failed", locale = locale, reason = reason).into_owned()
+            }
+            Self::InvalidOutput => t!("builtin.invalid_output", locale = locale).into_owned(),
+        }
+    }
+}
+
 impl Translated for AnswerError {
     fn translated_in(&self, locale: &str) -> String {
         match self {
+            Self::Builtin(error) => error.translated_in(locale),
             Self::Run(error) => error.translated_in(locale),
             Self::Agent(error) => error.translated_in(locale),
         }
@@ -281,5 +295,17 @@ mod tests {
             Placeholder::Whole.translated_in("en"),
             Placeholder::Whole.to_string()
         );
+    }
+}
+
+#[cfg(test)]
+mod translation_locale_tests {
+    use super::*;
+
+    #[test]
+    fn translation_errors_follow_the_requested_locale() {
+        let error = AnswerError::Builtin(crate::builtin::Error::NotDownloaded);
+        assert!(error.translated_in("ja").contains("設定"));
+        assert!(error.translated_in("en").contains("Preferences"));
     }
 }

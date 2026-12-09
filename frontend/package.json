@@ -18,7 +18,9 @@
     "highlight.js": "^11.12.0",
     "html2canvas": "^1.4.1",
     "katex": "^0.19.1",
-    "pele": "^1.13.0"
+    "pele": "^1.13.0",
+    "@wllama/wllama": "4.0.0",
+    "@wllama/wllama-compat": "4.0.0"
   },
   "devDependencies": {
     "@tabler/icons": "^3.53.0",

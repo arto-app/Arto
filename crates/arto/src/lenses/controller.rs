@@ -827,7 +827,7 @@ async fn on_document(run: Run<'_>) {
         let Some(begun) = begin_page(run.source.generation, run.token).await else {
             return;
         };
-        if run.lens.unit == LensUnit::Block {
+        if run.lens.unit == LensUnit::Block || run.lens.translation.is_some() {
             return by_block(run, &begun.blocks).await;
         }
         begun.total
@@ -923,23 +923,36 @@ async fn show_asked_document(run: &Run<'_>, page: bool, total: usize, job: &Job,
     }
 }
 
-/// What a block of a page lens shows once every block above it has shown:
+/// What a block of a page lens shows when it is ready to reveal:
 /// its answer rendered, marked outdated or not, or nothing.
 type Reveal = (Job, Option<Result<String, String>>, bool);
 
 /// A page lens that hands the document over one top-level block at a time:
-/// the runs go on side by side, and their answers take the document's
-/// places from the top down, each as soon as every block above it has one.
+/// generic runs reveal from the top down. Local translations prioritize the
+/// viewport and reveal completed or saved answers without waiting for predecessors.
 /// A block without an answer — code, a diagram, a run that failed — keeps
 /// its place as written.
 async fn by_block(run: Run<'_>, blocks: &[PageBlock]) {
-    let jobs = page_block_jobs(&run, blocks);
+    let mut jobs = page_block_jobs(&run, blocks);
+    let local = run.lens.translation.is_some();
+    if local {
+        jobs.sort_by(|a, b| {
+            let distance = |job: &Job| {
+                job.id
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|index| blocks.get(index))
+                    .map_or(0.0, |block| block.distance)
+            };
+            distance(a).total_cmp(&distance(b))
+        });
+    }
     run.update(|lens_run| lens_run.total = jobs.len());
 
     // A place is the block's position among the document's top-level
     // blocks, which is its id.
     let slot = |job: &Job| format!("block:{}", job.id);
-    let mut in_order = InOrder::new(&jobs);
+    let mut in_order = InOrder::new(&jobs, local);
     let mut kept = Kept::load(&run).await;
     let sorted = kept.sort(run.policy, jobs, slot);
     run.update(|lens_run| lens_run.unanswered += sorted.missing.len());
@@ -950,7 +963,7 @@ async fn by_block(run: Run<'_>, blocks: &[PageBlock]) {
         in_order.ready(job, Some(html), stale);
     }
     in_order.reveal(&run);
-    session::run_jobs(sorted.pending, run.runner(), |job, answer| {
+    let mut report = |job: Job, answer: Result<String, session::AnswerError>| {
         if let Ok(answer) = &answer {
             kept.next.put(&slot(&job), &job.cache_key, answer);
             kept.save();
@@ -960,8 +973,32 @@ async fn by_block(run: Run<'_>, blocks: &[PageBlock]) {
             .and_then(|answer| run.render(&answer));
         in_order.ready(job, Some(html), false);
         in_order.reveal(&run);
-    })
-    .await;
+    };
+    if local {
+        let mut pending = sorted.pending;
+        let runner = run.runner();
+        while !pending.is_empty() && run.is_current() {
+            let distances = page::distances(run.token).await;
+            let next = pending
+                .iter()
+                .enumerate()
+                .min_by(|(_, a), (_, b)| {
+                    let distance = |job: &Job| {
+                        job.id
+                            .parse::<usize>()
+                            .ok()
+                            .and_then(|index| distances.get(index))
+                            .copied()
+                            .unwrap_or(f64::MAX)
+                    };
+                    distance(a).total_cmp(&distance(b))
+                })
+                .map_or(0, |(index, _)| index);
+            session::run_jobs(vec![pending.remove(next)], runner.clone(), &mut report).await;
+        }
+    } else {
+        session::run_jobs(sorted.pending, run.runner(), report).await;
+    }
 }
 
 /// One job for each of `blocks` there is prose to hand over in, named after
@@ -985,20 +1022,22 @@ fn page_block_jobs(run: &Run, blocks: &[PageBlock]) -> Vec<Job> {
         .collect()
 }
 
-/// The blocks of a page lens that are ready to show, held until every block
-/// above them is.
+/// Answers waiting to reveal. Generic lenses hold them in document order;
+/// local translation can reveal any ready answer.
 struct InOrder {
     order: Vec<String>,
     ready: HashMap<String, Reveal>,
     next: usize,
+    immediate: bool,
 }
 
 impl InOrder {
-    fn new(jobs: &[Job]) -> Self {
+    fn new(jobs: &[Job], immediate: bool) -> Self {
         Self {
             order: jobs.iter().map(|job| job.id.clone()).collect(),
             ready: HashMap::new(),
             next: 0,
+            immediate,
         }
     }
 
@@ -1006,16 +1045,24 @@ impl InOrder {
         self.ready.insert(job.id.clone(), (job, html, stale));
     }
 
+    fn take_ready(&mut self) -> Option<Reveal> {
+        if self.immediate {
+            let id = self.order.iter().find(|id| self.ready.contains_key(*id))?;
+            return self.ready.remove(id);
+        }
+        let value = self
+            .order
+            .get(self.next)
+            .and_then(|id| self.ready.remove(id))?;
+        self.next += 1;
+        Some(value)
+    }
+
     /// Show every block whose turn has come, in one call to the page.
     fn reveal(&mut self, run: &Run) {
         let mut shown = Vec::new();
         let mut tally = Tally::default();
-        while let Some((job, html, stale)) = self
-            .order
-            .get(self.next)
-            .and_then(|id| self.ready.remove(id))
-        {
-            self.next += 1;
+        while let Some((job, html, stale)) = self.take_ready() {
             match html {
                 None => {}
                 Some(Ok(html)) => {
@@ -1035,5 +1082,26 @@ impl InOrder {
             eval_call("showAnswers", &[json(&run.token), json(&shown)]);
         }
         run.update(|lens_run| tally.add_to(lens_run));
+    }
+}
+
+#[cfg(test)]
+mod scheduling_tests {
+    use super::*;
+
+    #[test]
+    fn local_answers_do_not_wait_for_an_earlier_uncached_block() {
+        let lens = arto_config::Lens::built_in_translation("translate");
+        let location = std::path::PathBuf::from("/doc.md");
+        let jobs = vec![
+            job::whole(&lens, &location, "First", None, "0"),
+            job::whole(&lens, &location, "Second", None, "1"),
+        ];
+        let mut local = InOrder::new(&jobs, true);
+        let mut generic = InOrder::new(&jobs, false);
+        local.ready(jobs[1].clone(), None, false);
+        generic.ready(jobs[1].clone(), None, false);
+        assert_eq!(local.take_ready().unwrap().0.id, "1");
+        assert!(generic.take_ready().is_none());
     }
 }

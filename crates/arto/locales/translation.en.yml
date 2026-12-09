@@ -1,0 +1,6 @@
+translation:
+  local_description: PLaMo translates on this computer. No model server or API key is needed.
+  direction: Translation direction
+  to_japanese: Detect language → 日本語
+  to_english: Detect language → English
+  conflicting_runner: "Lens %{id} configures built-in translation together with an external agent or command. Choose one."

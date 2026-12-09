@@ -1,0 +1,6 @@
+translation:
+  local_description: PLaMo がこのコンピューターで翻訳します。モデルサーバーや API キーは不要です。
+  direction: 翻訳方向
+  to_japanese: 言語を自動判定 → 日本語
+  to_english: 言語を自動判定 → English
+  conflicting_runner: "Lens %{id} に内蔵翻訳と外部エージェントまたはコマンドが同時に設定されています。どちらかを選んでください。"

@@ -55,8 +55,9 @@ serde_json.workspace = true
 sha2.workspace = true
 similar = "3.2.0"
 thiserror.workspace = true
-tokio = { version = "1.52.3", features = ["io-util", "process", "sync", "time"] }
+tokio = { version = "1.52.3", features = ["io-util", "process", "rt", "sync", "time"] }
 tracing.workspace = true
+pulldown-cmark = { version = "0.13.6", default-features = false }
 ureq = "3.4"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 uuid = { version = "1.0", features = ["v4"] }
@@ -88,6 +89,10 @@ core-graphics = "0.25"
 core-foundation = "0.10.1"
 tracing-oslog = "0.3.0"
 
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+# The latest published release (0.1.161) lacks the PLaMo 3 tokenizer.
+llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs", rev = "afb9b5656b178bb8ae2feb836ef4f5729d91be59", default-features = false, features = ["metal"] }
+
 [build-dependencies]
 flate2 = "1.1"
 
@@ -95,4 +100,4 @@ flate2 = "1.1"
 dioxus-ssr = "0.7.10"
 rust-i18n-support = { version = "4.2.4", features = ["codegen"] }
 tempfile.workspace = true
-tokio = { version = "1.52.3", features = ["macros", "process", "rt", "sync", "time"] }
+tokio = { version = "1.52.3", features = ["macros", "process", "rt", "sync", "time", "test-util"] }

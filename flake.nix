@@ -114,7 +114,7 @@
               # 2. Run: nix build .#frontend-assets
               # 3. Copy the expected hash from error message
               # 4. Update hash value below
-              hash = "sha256-ODrZyApcr/9EoTrUPxBLJDMLHfKyjNEetNjvoteCyS4=";
+              hash = "sha256-i5d2kD+f5F6SuDuhc0X1OSZ6r4btPu5KAVvSFgBQJ9Y=";
               fetcherVersion = 3;
             };
 
@@ -167,9 +167,11 @@
             strictDeps = true;
             # Pass version to build.rs via environment variable
             ARTO_BUILD_VERSION = artoVersion;
-            nativeBuildInputs = lib.optionals isLinux [
-              pkgs.pkg-config
-            ];
+            nativeBuildInputs =
+              lib.optionals isDarwin [ pkgs.cmake ]
+              ++ lib.optionals isLinux [
+                pkgs.pkg-config
+              ];
             buildInputs =
               lib.optionals isDarwin [
                 pkgs.libiconv
@@ -230,6 +232,7 @@
                     pkgs.dioxus-cli
                   ]
                   ++ lib.optionals isDarwin [
+                    pkgs.cmake
                     pkgs.darwin.autoSignDarwinBinariesHook
                   ]
                   ++ lib.optionals isLinux [
@@ -433,6 +436,7 @@
               pkgs.just
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
+              pkgs.cmake
               pkgs.libiconv
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [

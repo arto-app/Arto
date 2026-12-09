@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@wllama/wllama@4.0.0':
+    hash: acaadaedac76861cb4d185540daeca6ab4b509caeee50b7833becf3e816a8057
+    path: patches/@wllama__wllama@4.0.0.patch
+
 importers:
 
   .:
@@ -20,6 +25,12 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
+      '@wllama/wllama':
+        specifier: 4.0.0
+        version: 4.0.0(patch_hash=acaadaedac76861cb4d185540daeca6ab4b509caeee50b7833becf3e816a8057)
+      '@wllama/wllama-compat':
+        specifier: 4.0.0
+        version: 4.0.0
       highlight.js:
         specifier: ^11.12.0
         version: 11.12.0
@@ -743,6 +754,12 @@ packages:
 
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
+
+  '@wllama/wllama-compat@4.0.0':
+    resolution: {integrity: sha512-bE6VOBRrDhpU11gfMfQ2Xsf7DJSWtiqJeRPt1mZq0EAov4LoJ0Z3ZnYP9eRFMAIcDo6BJW6ek0vAMtUE6QjVIQ==}
+
+  '@wllama/wllama@4.0.0':
+    resolution: {integrity: sha512-fIDWRlHPT9J+kLQouL0PPSVYfrnNz3WkKRA2QvJCW+gd8Fk50MNfe1tj/per7EG60CQwd8gFvaK/DoHHzttnJA==}
 
   assertion-error@2.0.1:
     resolution: {integrity: sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA==}
@@ -1472,6 +1489,10 @@ snapshots:
       vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(tsx@4.23.15)
 
   '@vitest/spy@5.1.2': {}
+
+  '@wllama/wllama-compat@4.0.0': {}
+
+  '@wllama/wllama@4.0.0(patch_hash=acaadaedac76861cb4d185540daeca6ab4b509caeee50b7833becf3e816a8057)': {}
 
   assertion-error@2.0.1: {}
 

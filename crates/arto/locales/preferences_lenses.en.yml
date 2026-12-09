@@ -23,7 +23,7 @@ preferences:
         hint: "Who the explanation is written for — a newcomer to the subject when left empty."
       translate_page:
         title: "Translate the page"
-        description: "The whole document translated either way between two languages, taking the page's places block by block from the top."
+        description: "Translate between Japanese and English locally with PLaMo. Download its model once; no server or API key is needed."
       translate_beside:
         title: "Translation beside each block"
         description: "Each block translated either way between two languages, behind a mark in its margin, so the original stays as you read it."

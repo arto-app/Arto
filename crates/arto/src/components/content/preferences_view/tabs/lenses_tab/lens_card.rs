@@ -42,9 +42,11 @@ pub(super) fn LensCard(
     // Removing takes a second click, since the prompt goes with it and
     // there is no undo.
     let mut confirming = use_signal(|| false);
-    let runner = match (&lens.agent, &lens.model) {
-        (Some(_), Some(model)) => format!("{} · {model}", agent_name(lens.agent)),
-        _ => agent_name(lens.agent),
+    let runner = {
+        match (&lens.agent, &lens.model) {
+            (Some(_), Some(model)) => format!("{} · {model}", agent_name(lens.agent)),
+            _ => agent_name(lens.agent),
+        }
     };
     let drop_class = match drop_side {
         Some(true) => "lens-drop-after",
@@ -194,7 +196,7 @@ fn LensForm(config: Signal<Config>, index: usize, lens: Lens) -> Element {
                 }
             }
 
-            if lens.display == LensDisplay::Page {
+            if lens.display == LensDisplay::Page && lens.translation.is_none() {
                 ChoiceRow {
                     name: format!("lens-{index}-unit"),
                     label: t!("preferences.lenses.form.unit.label").to_string(),
@@ -206,7 +208,7 @@ fn LensForm(config: Signal<Config>, index: usize, lens: Lens) -> Element {
                     selected: lens.unit,
                     on_change: move |unit| edit(config, index, |lens| lens.unit = unit),
                 }
-            } else {
+            } else if lens.display != LensDisplay::Page {
                 ChoiceRow {
                     name: format!("lens-{index}-on"),
                     label: t!("preferences.lenses.form.on.label").to_string(),
@@ -228,132 +230,168 @@ fn LensForm(config: Signal<Config>, index: usize, lens: Lens) -> Element {
                 }
             }
 
-            ChoiceRow {
-                name: format!("lens-{index}-agent"),
-                label: t!("preferences.lenses.asks.label").to_string(),
-                description: Some(agent_description(lens.agent)),
-                options: LensAgent::ALL
-                    .map(Some)
-                    .into_iter()
-                    .chain([None])
-                    .map(|agent| ChoiceItem { value: agent, label: agent_name(agent) })
-                    .collect::<Vec<_>>(),
-                selected: lens.agent,
-                on_change: move |agent| edit(config, index, |lens| lens.set_agent(agent)),
-            }
-
-            if is_command {
-                ArgvField {
-                    label: t!("preferences.lenses.form.command.label"),
-                    hint: t!("preferences.lenses.form.command.hint"),
-                    value: lens.command.clone(),
-                    rows: 3,
-                    on_change: move |args: Vec<String>| edit(config, index, |lens| lens.command = args),
+                ChoiceRow {
+                    name: format!("lens-{index}-agent"),
+                    label: t!("preferences.lenses.asks.label").to_string(),
+                    description: Some(agent_description(lens.agent)),
+                    options: LensAgent::ALL
+                        .map(Some)
+                        .into_iter()
+                        .chain([None])
+                        .map(|agent| ChoiceItem { value: agent, label: agent_name(agent) })
+                        .collect::<Vec<_>>(),
+                    selected: lens.agent,
+                    on_change: move |agent| edit(config, index, |lens| lens.set_agent(agent)),
                 }
-            } else {
+
+
+            if lens.agent == Some(LensAgent::Builtin) {
                 ModelField {
-                    index,
-                    source: ModelSource::of(&lens),
-                    key_revision,
-                    hint: if server.is_some() { t!("preferences.lenses.model.required") } else { t!("preferences.lenses.model.default") },
-                    value: lens.model.clone().unwrap_or_default(),
-                    on_input: move |text: String| edit(config, index, |lens| lens.model = optional(text)),
-                }
-                TextArea {
-                    label: t!("preferences.lenses.form.prompt"),
-                    hint: prompt_hint(lens.display),
-                    value: lens.prompt.clone().unwrap_or_default(),
-                    rows: 5,
-                    on_input: move |text: String| edit(config, index, |lens| lens.prompt = optional(text)),
-                }
-                // The message itself, so that what the hint says the agent
-                // is sent can be seen rather than taken on trust.
-                details {
-                    class: "lens-message",
-                    summary { {t!("preferences.lenses.form.message").to_string()} }
-                    pre { "{message_shape(lens.display, lens.prompt.as_deref())}" }
-                }
-            }
-
-            if server.is_some() {
-                TextField {
-                    label: t!("preferences.lenses.endpoint.label"),
-                    hint: lens.agent.map(endpoint_hint).unwrap_or_default(),
-                    value: lens.endpoint.clone().unwrap_or_default(),
-                    monospace: true,
-                    on_input: move |text: String| edit(config, index, |lens| lens.endpoint = optional(text)),
-                }
-                TextArea {
-                    label: t!("preferences.lenses.form.system.label"),
-                    hint: t!("preferences.lenses.form.system.hint"),
-                    value: lens.system.clone().unwrap_or_default(),
-                    rows: 2,
-                    on_input: move |text: String| edit(config, index, |lens| lens.system = optional(text)),
-                }
-                ApiKeyField {
-                    account: key_account(&lens),
-                    overridden: !lens.api_key_command.is_empty(),
-                    on_change: move |_| {
-                        forget_offered_models();
-                        key_revision += 1;
-                    },
-                }
-                ArgvField {
-                    label: t!("preferences.lenses.form.api_key_command.label"),
-                    hint: t!("preferences.lenses.form.api_key_command.hint"),
-                    value: lens.api_key_command.clone(),
-                    rows: 2,
-                    on_change: move |args: Vec<String>| edit(config, index, |lens| lens.api_key_command = args),
-                }
-            } else if !is_command {
-                TextField {
-                    label: t!("preferences.lenses.form.program.label"),
-                    hint: t!("preferences.lenses.form.program.hint"),
-                    value: lens.program.as_ref().map(|path| path.display().to_string()).unwrap_or_default(),
-                    monospace: true,
-                    on_input: move |text: String| edit(config, index, |lens| lens.program = optional(text).map(PathBuf::from)),
-                }
-            }
-
-            if server.is_some_and(|server| server.context_length) {
-                NumberField {
-                    label: t!("preferences.lenses.form.context_length.label"),
-                    hint: t!("preferences.lenses.form.context_length.hint"),
-                    value: lens.context_length.map(|length| length.to_string()).unwrap_or_default(),
-                    on_input: move |text: String| set_optional_number(config, index, &text, |lens, n| lens.context_length = n),
-                }
-            }
-
-            // Each off unless the reader turns it on for this lens.
-            for capability in lens.agent.map_or(&[][..], |agent| agent.profile().capabilities).iter().copied() {
-                ToggleRow {
-                    key: "{capability}",
-                    label: capability_text(capability).0,
-                    description: Some(capability_text(capability).1),
-                    checked: lens.allow.contains(&capability),
-                    on_change: move |on| edit(config, index, |lens| {
-                        lens.allow.retain(|allowed| *allowed != capability);
-                        if on {
-                            lens.allow.push(capability);
-                        }
+                    index, source: ModelSource::of(&lens), key_revision,
+                    hint: t!("builtin.model_hint"), value: lens.model.clone().unwrap_or_default(),
+                    on_input: move |text: String| edit(config, index, |lens| {
+                        if text != crate::builtin::models::PLAMO_ID { lens.translation = None; }
+                        lens.model = optional(text);
                     }),
-                    shipped: Some(false),
+                }
+                button {
+                    class: "lens-button",
+                    onclick: move |_| { spawn(async move {
+                        if let Some(file) = rfd::AsyncFileDialog::new().add_filter("GGUF model", &["gguf"]).pick_file().await {
+                            edit(config, index, |lens| { lens.model = Some(file.path().to_string_lossy().to_string()); lens.translation = None; });
+                        }
+                    }); },
+                    {t!("builtin.choose_file").to_string()}
+                }
+                if lens.model.as_deref() == Some(crate::builtin::models::PLAMO_ID) {
+                    super::builtin_fields::ModelManager {}
+                    if lens.translation.is_none() {
+                        button { class: "lens-button", onclick: move |_| edit(config, index, |lens| lens.set_translation(crate::config::Translation::default())), {t!("builtin.use_translation").to_string()} }
+                    }
                 }
             }
+            if let Some(translation) = &lens.translation {
+                super::translation_fields::TranslationFields { config, index, translation: translation.clone() }
+            } else {
+                if is_command {
+                    ArgvField {
+                        label: t!("preferences.lenses.form.command.label"),
+                        hint: t!("preferences.lenses.form.command.hint"),
+                        value: lens.command.clone(),
+                        rows: 3,
+                        on_change: move |args: Vec<String>| edit(config, index, |lens| lens.command = args),
+                    }
+                } else {
+                    if lens.agent != Some(LensAgent::Builtin) {
+                    ModelField {
+                        index,
+                        source: ModelSource::of(&lens),
+                        key_revision,
+                        hint: if server.is_some() { t!("preferences.lenses.model.required") } else { t!("preferences.lenses.model.default") },
+                        value: lens.model.clone().unwrap_or_default(),
+                        on_input: move |text: String| edit(config, index, |lens| lens.model = optional(text)),
+                    }
+                    }
+                    TextArea {
+                        label: t!("preferences.lenses.form.prompt"),
+                        hint: prompt_hint(lens.display),
+                        value: lens.prompt.clone().unwrap_or_default(),
+                        rows: 5,
+                        on_input: move |text: String| edit(config, index, |lens| lens.prompt = optional(text)),
+                    }
+                    // The message itself, so that what the hint says the agent
+                    // is sent can be seen rather than taken on trust.
+                    details {
+                        class: "lens-message",
+                        summary { {t!("preferences.lenses.form.message").to_string()} }
+                        pre { "{message_shape(lens.display, lens.prompt.as_deref())}" }
+                    }
+                }
 
-            if lens.display == LensDisplay::Annotate {
-                NumberField {
-                    label: t!("preferences.lenses.form.context.label"),
-                    hint: t!("preferences.lenses.form.context.hint", max = MAX_LENS_CONTEXT),
-                    value: lens.context.to_string(),
-                    on_input: move |text: String| set_number(config, index, &text, |lens, n| lens.context = n),
+                if lens.agent == Some(LensAgent::Builtin) {
+                    TextArea { label: t!("preferences.lenses.form.system.label"), hint: t!("preferences.lenses.form.system.hint"), value: lens.system.clone().unwrap_or_default(), rows: 2, on_input: move |text: String| edit(config, index, |lens| lens.system = optional(text)), }
                 }
-                NumberField {
-                    label: t!("preferences.lenses.form.concurrency.label"),
-                    hint: t!("preferences.lenses.form.concurrency.hint", max = MAX_LENS_CONCURRENCY),
-                    value: lens.concurrency.to_string(),
-                    on_input: move |text: String| set_number(config, index, &text, |lens, n| lens.concurrency = n),
+                if server.is_some() {
+                    TextField {
+                        label: t!("preferences.lenses.endpoint.label"),
+                        hint: lens.agent.map(endpoint_hint).unwrap_or_default(),
+                        value: lens.endpoint.clone().unwrap_or_default(),
+                        monospace: true,
+                        on_input: move |text: String| edit(config, index, |lens| lens.endpoint = optional(text)),
+                    }
+                    TextArea {
+                        label: t!("preferences.lenses.form.system.label"),
+                        hint: t!("preferences.lenses.form.system.hint"),
+                        value: lens.system.clone().unwrap_or_default(),
+                        rows: 2,
+                        on_input: move |text: String| edit(config, index, |lens| lens.system = optional(text)),
+                    }
+                    ApiKeyField {
+                        account: key_account(&lens),
+                        overridden: !lens.api_key_command.is_empty(),
+                        on_change: move |_| {
+                            forget_offered_models();
+                            key_revision += 1;
+                        },
+                    }
+                    ArgvField {
+                        label: t!("preferences.lenses.form.api_key_command.label"),
+                        hint: t!("preferences.lenses.form.api_key_command.hint"),
+                        value: lens.api_key_command.clone(),
+                        rows: 2,
+                        on_change: move |args: Vec<String>| edit(config, index, |lens| lens.api_key_command = args),
+                    }
+                } else if !is_command && lens.agent != Some(LensAgent::Builtin) {
+                    TextField {
+                        label: t!("preferences.lenses.form.program.label"),
+                        hint: t!("preferences.lenses.form.program.hint"),
+                        value: lens.program.as_ref().map(|path| path.display().to_string()).unwrap_or_default(),
+                        monospace: true,
+                        on_input: move |text: String| edit(config, index, |lens| lens.program = optional(text).map(PathBuf::from)),
+                    }
                 }
+
+                if server.is_some_and(|server| server.context_length) || lens.agent == Some(LensAgent::Builtin) {
+                    NumberField {
+                        label: t!("preferences.lenses.form.context_length.label"),
+                        hint: if lens.agent == Some(LensAgent::Builtin) { t!("builtin.context_hint") } else { t!("preferences.lenses.form.context_length.hint") },
+                        value: lens.context_length.map(|length| length.to_string()).unwrap_or_default(),
+                        on_input: move |text: String| set_optional_number(config, index, &text, |lens, n| lens.context_length = n),
+                    }
+                }
+
+                // Each off unless the reader turns it on for this lens.
+                for capability in lens.agent.map_or(&[][..], |agent| agent.profile().capabilities).iter().copied() {
+                    ToggleRow {
+                        key: "{capability}",
+                        label: capability_text(capability).0,
+                        description: Some(capability_text(capability).1),
+                        checked: lens.allow.contains(&capability),
+                        on_change: move |on| edit(config, index, |lens| {
+                            lens.allow.retain(|allowed| *allowed != capability);
+                            if on {
+                                lens.allow.push(capability);
+                            }
+                        }),
+                        shipped: Some(false),
+                    }
+                }
+
+                if lens.display == LensDisplay::Annotate {
+                    NumberField {
+                        label: t!("preferences.lenses.form.context.label"),
+                        hint: t!("preferences.lenses.form.context.hint", max = MAX_LENS_CONTEXT),
+                        value: lens.context.to_string(),
+                        on_input: move |text: String| set_number(config, index, &text, |lens, n| lens.context = n),
+                    }
+                    NumberField {
+                        label: t!("preferences.lenses.form.concurrency.label"),
+                        hint: t!("preferences.lenses.form.concurrency.hint", max = MAX_LENS_CONCURRENCY),
+                        value: lens.concurrency.to_string(),
+                        on_input: move |text: String| set_number(config, index, &text, |lens, n| lens.concurrency = n),
+                    }
+                }
+
             }
 
             NumberField {

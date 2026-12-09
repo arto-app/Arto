@@ -75,6 +75,11 @@ pub fn with_asset_protocol(config: Config) -> Config {
                 return;
             }
 
+            if let Some(key) = path.strip_prefix("/builtin/model/") {
+                let selected = crate::builtin::models::exposed(key);
+                std::thread::spawn(move || responder.respond(respond_with_model(selected)));
+                return;
+            }
             responder.respond(respond(&path));
         },
     )
@@ -255,6 +260,36 @@ fn data_url(mime: &str, bytes: &[u8]) -> String {
         "data:{mime};base64,{}",
         base64::engine::general_purpose::STANDARD.encode(bytes)
     )
+}
+
+fn respond_with_model(path: Option<std::path::PathBuf>) -> Response<Cow<'static, [u8]>> {
+    let Some(bytes) = path.and_then(|path| {
+        if path.metadata().ok()?.len() > crate::builtin::models::MAX_WEBGPU_MODEL_BYTES {
+            return None;
+        }
+        read_bounded(&path, crate::builtin::models::MAX_WEBGPU_MODEL_BYTES)
+    }) else {
+        return not_found();
+    };
+    Response::builder()
+        .status(200)
+        .header("Content-Type", "application/octet-stream")
+        .header("Access-Control-Allow-Origin", "*")
+        .header("Cache-Control", "no-store")
+        .body(Cow::Owned(bytes))
+        .expect("valid model response")
+}
+#[cfg(any(not(all(target_os = "macos", target_arch = "aarch64")), test))]
+pub(crate) fn builtin_model_url(key: &str) -> String {
+    format!("{ORIGIN}/builtin/model/{key}")
+}
+#[cfg(any(not(all(target_os = "macos", target_arch = "aarch64")), test))]
+pub(crate) fn translation_compat_wasm_url() -> String {
+    url(frontend::TRANSLATION_COMPAT_WASM)
+}
+#[cfg(any(not(all(target_os = "macos", target_arch = "aarch64")), test))]
+pub(crate) fn translation_wasm_url() -> String {
+    url(frontend::TRANSLATION_WASM)
 }
 
 #[cfg(test)]
