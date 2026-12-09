@@ -867,6 +867,17 @@
             }
           ]
         },
+        "translation": {
+          "description": "Translation performed locally with a model downloaded and managed by Arto.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Translation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "model": {
           "description": "The model the agent uses; its own default when absent.",
           "type": [
@@ -1000,6 +1011,11 @@
       "description": "Something Arto knows how to ask and how to read the answer of: the lens\ngives it a prompt instead of a whole command.",
       "oneOf": [
         {
+          "description": "Models managed and executed inside Arto.",
+          "type": "string",
+          "const": "builtin"
+        },
+        {
           "description": "The `claude` command-line agent.",
           "type": "string",
           "const": "claude"
@@ -1019,6 +1035,67 @@
           "type": "string",
           "const": "openai"
         }
+      ]
+    },
+    "Translation": {
+      "description": "A built-in translation, independent of how its answer is displayed.",
+      "type": "object",
+      "properties": {
+        "direction": {
+          "$ref": "#/$defs/TranslationDirection"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "direction"
+      ]
+    },
+    "TranslationDirection": {
+      "description": "A fixed destination, or Japanese-English translation in either direction.",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "from": {
+              "$ref": "#/$defs/TranslationSource"
+            },
+            "to": {
+              "$ref": "#/$defs/TranslationLanguage"
+            }
+          },
+          "required": [
+            "from",
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "$ref": "#/$defs/TranslationSwitch"
+        }
+      ]
+    },
+    "TranslationSource": {
+      "description": "Where a translation goes. `auto` lets the model detect the input language.",
+      "type": "string",
+      "enum": [
+        "auto",
+        "en",
+        "ja"
+      ]
+    },
+    "TranslationLanguage": {
+      "description": "The supported translation languages, named by their language code.",
+      "type": "string",
+      "enum": [
+        "en",
+        "ja"
+      ]
+    },
+    "TranslationSwitch": {
+      "description": "The automatic language pair supported by PLaMo's translation prompt.",
+      "type": "string",
+      "enum": [
+        "ja-en"
       ]
     },
     "LensCapability": {

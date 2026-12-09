@@ -27,6 +27,7 @@ mod reading_config;
 mod schema;
 mod sidebar_config;
 mod theme_config;
+mod translation;
 mod typography_config;
 mod window_dimension;
 mod window_position_config;
@@ -49,6 +50,7 @@ pub use reading_config::*;
 pub use schema::*;
 pub use sidebar_config::*;
 pub use theme_config::*;
+pub use translation::*;
 pub use typography_config::*;
 pub use window_dimension::*;
 pub use window_position_config::*;
@@ -82,6 +84,7 @@ pub struct Config {
     /// marked on it.
     pub reading: ReadingConfig,
     /// Commands the reader can look at a document through.
+    #[serde(deserialize_with = "lenses::deserialize_lenses")]
     pub lenses: Vec<Lens>,
     /// Keybindings live in their own file (`keys.toml`), so they are
     /// neither read from nor written to `config.json`.
@@ -103,6 +106,19 @@ mod tests {
         assert!(set.content.is_empty());
         assert!(set.sidebar.is_empty());
         assert!(set.search.is_empty());
+    }
+
+    #[test]
+    fn preview_translation_settings_normalize_to_the_builtin_runner() {
+        let config: Config = serde_json::from_value(serde_json::json!({"lenses":[{"id":"translate","label":"Translate","display":"page","translation":{"model":"plamo-3-translate-0.8b","direction":"ja-en"}}]})).unwrap();
+        assert_eq!(config.lenses[0].agent, Some(LensAgent::Builtin));
+        assert_eq!(
+            config.lenses[0].model.as_deref(),
+            Some("plamo-3-translate-0.8b")
+        );
+        let value = serde_json::to_value(&config.lenses[0]).unwrap();
+        assert!(value["translation"].get("model").is_none());
+        assert_eq!(value["translation"]["direction"], "ja-en");
     }
 
     #[test]
@@ -284,6 +300,7 @@ mod tests {
                 ..Default::default()
             },
             lenses: vec![Lens {
+                translation: None,
                 id: "summarize".to_string(),
                 label: "Summarize".to_string(),
                 display: LensDisplay::Popover,

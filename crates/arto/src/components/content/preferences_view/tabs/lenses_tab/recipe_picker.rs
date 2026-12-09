@@ -46,6 +46,7 @@ pub(super) fn RecipePicker(
         model: String::new(),
         endpoint: String::new(),
     });
+    let mut direction = use_signal(|| "ja-en".to_string());
     let mut key_revision = use_signal(|| 0_u64);
     // The reader's language, once the page has said it, unless typed over.
     use_effect(move || {
@@ -58,7 +59,28 @@ pub(super) fn RecipePicker(
     let chosen = recipe();
     let draft = chosen.map(|recipe| {
         let id = unused_lens_id(&taken, recipe.slug());
-        recipe.lens(id, &blanks.read())
+        let mut lens = recipe.lens(id, &blanks.read());
+        if recipe == LensRecipe::TranslatePage {
+            let target = direction();
+            let settings = lens
+                .translation
+                .as_mut()
+                .expect("the page preset translates");
+            settings.direction = match target.as_str() {
+                "ja" => crate::config::TranslationDirection::Fixed {
+                    from: crate::config::TranslationSource::Auto,
+                    to: crate::config::TranslationLanguage::Ja,
+                },
+                "en" => crate::config::TranslationDirection::Fixed {
+                    from: crate::config::TranslationSource::Auto,
+                    to: crate::config::TranslationLanguage::En,
+                },
+                _ => crate::config::TranslationDirection::Switch(
+                    crate::config::TranslationSwitch::JapaneseEnglish,
+                ),
+            };
+        }
+        lens
     });
     let problem = draft
         .as_ref()
@@ -103,6 +125,18 @@ pub(super) fn RecipePicker(
             if let (Some(chosen), Some(draft)) = (chosen, draft) {
                 div {
                     class: "lens-form",
+                    if chosen == LensRecipe::TranslatePage {
+                        p { class: "preference-description", {t!("builtin.description").to_string()} }
+                        ChoiceRow {
+                            name: "recipe-translation-direction".to_string(), label: t!("translation.direction").to_string(),
+                            options: vec![
+                                ChoiceItem { value: "ja-en".to_string(), label: "日本語 ⇄ English".to_string() },
+                                ChoiceItem { value: "ja".to_string(), label: t!("translation.to_japanese").to_string() },
+                                ChoiceItem { value: "en".to_string(), label: t!("translation.to_english").to_string() },
+                            ], selected: direction(), on_change: move |value| direction.set(value),
+                        }
+                        super::builtin_fields::ModelManager {}
+                    } else {
                     if chosen.translates() {
                         div {
                             class: "lens-language-pair",
@@ -156,11 +190,11 @@ pub(super) fn RecipePicker(
                         index: usize::MAX,
                         source: ModelSource::of(&draft),
                         key_revision,
-                        hint: match chosen.model(filled.agent) {
+                        hint: if filled.agent == LensAgent::Builtin { t!("builtin.model_hint").to_string() } else { match chosen.model(filled.agent) {
                             Some(model) => t!("preferences.lenses.model.recipe_choice", agent = agent_name(Some(filled.agent)), model = model).to_string(),
                             None if filled.agent.is_server() => t!("preferences.lenses.model.required_pick").to_string(),
                             None => t!("preferences.lenses.model.default").to_string(),
-                        },
+                        } },
                         value: filled.model.clone(),
                         on_input: move |text: String| blanks.write().model = text,
                     }
@@ -180,6 +214,7 @@ pub(super) fn RecipePicker(
                                 key_revision += 1;
                             },
                         }
+                    }
                     }
                     if let Some(problem) = &problem {
                         p { class: "lens-card-problem", {t!("preferences.lenses.problem.not_ready", problem = problem).to_string()} }

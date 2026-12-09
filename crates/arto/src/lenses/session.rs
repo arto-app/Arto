@@ -17,6 +17,8 @@ use tokio::task::JoinSet;
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum AnswerError {
     #[error(transparent)]
+    Builtin(#[from] crate::builtin::Error),
+    #[error(transparent)]
     Run(#[from] RunError),
     #[error(transparent)]
     Agent(#[from] AgentError),
@@ -55,12 +57,47 @@ impl Runner {
         mut on_output: impl FnMut(&str),
     ) -> Result<String, AnswerError> {
         let invocation = &self.invocation;
+        if let Transport::Builtin {
+            model,
+            system,
+            context,
+            translation,
+        } = &invocation.transport
+        {
+            if let Some(settings) = translation {
+                return Ok(crate::translation::run(
+                    settings,
+                    model,
+                    request.markdown(),
+                    self.timeout,
+                )
+                .await?);
+            }
+            let message = match &invocation.input {
+                Input::Message { prompt } => request.to_message(prompt.as_deref()),
+                Input::Json => request.to_json(),
+            };
+            let mut answers = crate::builtin::complete(
+                model,
+                crate::builtin::Task::Chat {
+                    system: system.clone(),
+                    context: *context,
+                },
+                vec![message],
+                self.timeout,
+            )
+            .await?;
+            return answers
+                .pop()
+                .ok_or_else(|| crate::builtin::Error::InvalidOutput.into());
+        }
         let input = match &invocation.input {
             Input::Json => request.to_json(),
             Input::Message { prompt } => request.to_message(prompt.as_deref()),
         };
         let mut decoder = Decoder::new(invocation.agent);
         let output = match &invocation.transport {
+            Transport::Builtin { .. } => unreachable!("built-in inference is handled above"),
             Transport::Process { argv } => {
                 runner::run(
                     argv,
@@ -189,6 +226,7 @@ mod tests {
 
     fn lens() -> Lens {
         Lens {
+            translation: None,
             id: "t".to_string(),
             label: "T".to_string(),
             display: LensDisplay::Popover,

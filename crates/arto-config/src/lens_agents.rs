@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum LensAgent {
+    /// Models managed and executed inside Arto.
+    Builtin,
     /// The `claude` command-line agent.
     Claude,
     /// The `codex` command-line agent.
@@ -109,6 +111,8 @@ pub struct AgentProfile {
 /// How an agent is reached.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentReach {
+    /// Inference performed inside Arto.
+    Builtin,
     /// A program Arto runs, found by this name when the lens does not say
     /// where it is.
     Program { name: &'static str },
@@ -141,10 +145,21 @@ pub struct RecipeModels {
 
 impl LensAgent {
     /// Every agent, in the order the preferences offer them.
-    pub const ALL: [LensAgent; 4] = [Self::Claude, Self::Codex, Self::Ollama, Self::Openai];
+    pub const ALL: [LensAgent; 5] = [
+        Self::Builtin,
+        Self::Claude,
+        Self::Codex,
+        Self::Ollama,
+        Self::Openai,
+    ];
 
     pub fn profile(self) -> AgentProfile {
         match self {
+            Self::Builtin => AgentProfile {
+                name: "Built-in", introduction: "A model managed and run by Arto on this computer.",
+                description: "Local inference without an external program or server.",
+                reach: AgentReach::Builtin, capabilities: &[], recipe_models: None,
+            },
             Self::Claude => AgentProfile {
                 name: "Claude",
                 introduction: "The claude command, signed in as you already are.",
@@ -198,7 +213,7 @@ impl LensAgent {
     pub fn server(self) -> Option<ServerProfile> {
         match self.profile().reach {
             AgentReach::Server(server) => Some(server),
-            AgentReach::Program { .. } => None,
+            AgentReach::Program { .. } | AgentReach::Builtin => None,
         }
     }
 

@@ -46,6 +46,8 @@ pub(super) fn show_html(run: &Run, page: bool, html: String, outdated: bool) {
 /// One of the document's top-level blocks, as the page reports it.
 #[derive(Debug, serde::Deserialize)]
 pub(super) struct PageBlock {
+    #[serde(default)]
+    pub(super) distance: f64,
     pub(super) range: Option<SourceRange>,
     /// Prose to hand over, rather than code, a diagram or a formula.
     pub(super) translatable: bool,
@@ -77,6 +79,20 @@ pub(super) async fn begin_page(generation: u64, token: u64) -> Option<Begun> {
             None
         }
     }
+}
+
+/// Re-read the viewport before each local inference, rather than queueing work
+/// for a position the reader may already have left.
+pub(super) async fn distances(token: u64) -> Vec<f64> {
+    let mut eval = document::eval(&format!(
+        "dioxus.send(window.Arto?.lenses?.pageDistances?.({}) ?? []);",
+        json(&token)
+    ));
+    tokio::time::timeout(Duration::from_secs(1), eval.recv::<Vec<f64>>())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default()
 }
 
 /// Ask the page for the blocks of `scope`, tagged for the run `token`,

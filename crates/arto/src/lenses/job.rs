@@ -68,6 +68,13 @@ pub(crate) struct WholeRequest {
 }
 
 impl Request {
+    pub(crate) fn markdown(&self) -> &str {
+        match self {
+            Self::Block(request) => &request.markdown,
+            Self::Whole(request) => &request.markdown,
+        }
+    }
+
     /// The JSON a command reads on stdin.
     pub(crate) fn to_json(&self) -> String {
         serde_json::to_string(self).expect("a request serializes")
@@ -290,6 +297,17 @@ impl KeyBuilder {
     fn new(lens: &Lens, document: &Path) -> Self {
         let mut key = Self(Sha256::new());
         key.field(&lens.id);
+        if lens.agent == Some(arto_config::LensAgent::Builtin) || lens.translation.is_some() {
+            key.field(&crate::builtin::models::identity(
+                lens.model
+                    .as_deref()
+                    .unwrap_or(crate::builtin::models::PLAMO_ID),
+            ));
+        }
+        if let Some(translation) = &lens.translation {
+            key.field(&serde_json::to_string(translation).expect("translation serializes"));
+            key.field(crate::translation::PIPELINE_ID);
+        }
         key.field(&serde_json::to_string(&lens.agent).expect("an agent serializes"));
         key.field(lens.model.as_deref().unwrap_or_default());
         key.field(lens.prompt.as_deref().unwrap_or_default());
@@ -314,7 +332,7 @@ impl KeyBuilder {
     }
 
     fn range(&mut self, lens: &Lens, range: Option<SourceRange>) {
-        if lens.agent.is_none() {
+        if lens.agent.is_none() && lens.translation.is_none() {
             self.field(&range.map(|range| range.to_string()).unwrap_or_default());
         }
     }
@@ -343,6 +361,7 @@ mod tests {
 
     fn lens(context: usize) -> Lens {
         Lens {
+            translation: None,
             id: "explain".to_string(),
             label: "Explain".to_string(),
             display: LensDisplay::Annotate,
