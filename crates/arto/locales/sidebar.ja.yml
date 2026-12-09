@@ -13,6 +13,8 @@ sidebar:
     remove_from_places: "場所から削除"
     add_to_places: "場所に追加"
     reveal_in_finder: "Finder で表示"
+    open_in_browser: "ブラウザで開く"
+    copy_link: "リンクをコピー"
     reload: "再読み込み"
   rail:
     places: "場所"
@@ -26,13 +28,14 @@ sidebar:
     add_folder: "フォルダを追加…"
     change_folder: "このウインドウのフォルダを変更"
     no_folder: "フォルダが開かれていません"
-    unknown: "不明"
+    loading: "読み込み中…"
   links:
     heading: "リンク元"
     open_document: "ドキュメントを開くと、そこへのリンク元が表示されます"
     open_folder: "フォルダを開くと、ここへのリンク元が表示されます"
     scanning: "検索中…"
     none: "リンク元はありません"
+    not_looked_for: "このソースではリンク元を探しません"
     partial: "このフォルダの一部のみを検索しました"
     line: "%{line} 行目"
   recent:
@@ -45,6 +48,8 @@ sidebar:
     go_up: "親フォルダへ移動"
     make_root: "このウインドウのフォルダにする"
     copy_path: "フルパスをコピー"
+    copy_link: "リンクをコピー"
+    open_in_browser: "ブラウザで開く"
     forget: "履歴から削除"
     remove_from_places: "場所から削除"
     remove_from_starred: "スター付きから削除"

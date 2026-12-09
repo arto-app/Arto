@@ -1,11 +1,11 @@
 //! Ticks the reader makes on the page, written to the file on screen.
 
-use arto_types::Location;
 use dioxus::prelude::*;
 use serde::Deserialize;
 
 use crate::config::CONFIG;
 use crate::lenses::RenderedSource;
+use crate::sources::Capabilities;
 use crate::state::AppState;
 use crate::tasks::{self, tick_file, Tick, TickError, TickFileError};
 use crate::utils::page_runtime::once_arto_has;
@@ -23,7 +23,13 @@ struct TickRequest {
 pub(super) fn use_task_ticks(state: AppState) {
     use_effect(move || {
         let _ = state.config_revision.read();
-        let on = CONFIG.read().reading.tick_tasks;
+        // Read here, so another document on screen asks again: a source
+        // that cannot be written to has nothing to tick.
+        let document = state.current_location();
+        let on = ticking_on(
+            CONFIG.read().reading.tick_tasks,
+            document.as_ref().map(crate::sources::capabilities),
+        );
         document::eval(&once_arto_has(
             "tasks.setEnabled",
             &format!("window.Arto.tasks.setEnabled({on});"),
@@ -63,6 +69,12 @@ pub(super) fn use_task_ticks(state: AppState) {
     });
 }
 
+/// Whether the page offers ticking: the reader turned it on, and the
+/// document's source can take a ticked task back.
+fn ticking_on(setting: bool, capabilities: Option<Capabilities>) -> bool {
+    setting && capabilities.is_some_and(|capabilities| capabilities.write_tasks)
+}
+
 /// Write `tick` to the file `rendered` was drawn from, and whether it was
 /// written.
 fn write(rendered: &RenderedSource, tick: Tick) -> bool {
@@ -70,7 +82,12 @@ fn write(rendered: &RenderedSource, tick: Tick) -> bool {
     if !reading.tick_tasks {
         return false;
     }
-    let Location::Local(file) = &rendered.location;
+    if !crate::sources::capabilities(&rendered.location).write_tasks {
+        return false;
+    }
+    let Some(file) = crate::sources::local_path(&rendered.location) else {
+        return false;
+    };
     match tick_file(file, &rendered.source, tick) {
         Ok(before) => {
             if reading.show_changes {
@@ -137,4 +154,26 @@ fn show_as_the_file_has_it(state: AppState, generation: u64, tick: Tick) {
     document::eval(&format!(
         "window.Arto?.tasks?.show?.({generation}, {{ line: {line}, column: {column} }}, {checked});"
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn capabilities(write_tasks: bool) -> Capabilities {
+        Capabilities {
+            write_tasks,
+            backlinks: false,
+            search: false,
+            persist_text: false,
+        }
+    }
+
+    #[test]
+    fn ticking_is_offered_only_where_it_is_on_and_can_be_written() {
+        assert!(ticking_on(true, Some(capabilities(true))));
+        assert!(!ticking_on(false, Some(capabilities(true))));
+        assert!(!ticking_on(true, Some(capabilities(false))));
+        assert!(!ticking_on(true, None));
+    }
 }

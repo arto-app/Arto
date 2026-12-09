@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 
 use arto_types::Location;
 
-use crate::link_target::{resolve_document_link, split_link_fragment};
+use crate::link_target::split_link_fragment;
 use crate::scroll_anchor::ScrollAnchor;
 use crate::state::AppState;
 
@@ -21,35 +21,75 @@ pub enum LinkOpen {
 }
 
 /// Open `link`, relative to `current`, and scroll to its fragment once
-/// the target has rendered. Returns `false` when the target cannot be
-/// resolved, in which case nothing changes.
-pub fn open_document_link(
+/// the target has rendered. When the target cannot be resolved, nothing
+/// changes.
+///
+/// Where a link leads is its source's to say, which a source elsewhere may
+/// take a round trip to answer; the link is followed once it has.
+pub fn open_document_link(state: &AppState, current: &Location, link: &str, how: LinkOpen) {
+    let (path, fragment) = split_link_fragment(link);
+    let clicked = Clicked::in_window(state, current);
+    let (mut state, current, path) = (*state, current.clone(), path.to_string());
+    crate::utils::task::spawn_detached(async move {
+        let resolved = crate::sources::resolve(&current, &path).await;
+        // The reader may have gone elsewhere while the source was asked;
+        // following then would take them away from it.
+        if !clicked.still_applies(&state) {
+            tracing::debug!(%current, path, "Dropping a link answered after the reader moved on");
+            return;
+        }
+        match resolved {
+            Ok(Some(target)) => follow(&mut state, &current, target, fragment, how),
+            Ok(None) => tracing::warn!(%current, path, "Failed to resolve document link"),
+            Err(error) => {
+                tracing::warn!(%current, path, %error, "The source could not resolve a link");
+                crate::keybindings::dispatcher::show_action_feedback(&error.message);
+            }
+        }
+    });
+}
+
+/// Where a link was clicked: the document, and the window's document
+/// revision at that moment.
+struct Clicked {
+    location: Location,
+    revision: u64,
+}
+
+impl Clicked {
+    fn in_window(state: &AppState, location: &Location) -> Self {
+        Self {
+            location: location.clone(),
+            revision: *state.document_revision.peek(),
+        }
+    }
+
+    /// Whether the window still shows the document the link was clicked
+    /// in, and has not moved since — not even away and back.
+    fn still_applies(&self, state: &AppState) -> bool {
+        *state.document_revision.peek() == self.revision
+            && state.document.peek().location() == Some(&self.location)
+    }
+}
+
+/// Go to `target`, where a link in `current` leads, and on to `fragment`.
+fn follow(
     state: &mut AppState,
     current: &Location,
-    link: &str,
+    target: Location,
+    fragment: Option<String>,
     how: LinkOpen,
-) -> bool {
-    let (path, fragment) = split_link_fragment(link);
-
-    let Some(target) = resolve_document_link(current, path) else {
-        tracing::warn!(%current, path, "Failed to resolve document link");
-        return false;
-    };
-
+) {
     // A link into the document that is already open does not reload it,
     // so the scroll happens right away instead of after the next render.
     // The open file may have been recorded through a symlink, so compare
     // canonical paths.
-    let current_canonical = match current {
-        Location::Local(file) => {
-            Location::Local(file.canonicalize().unwrap_or_else(|_| file.to_path_buf()))
-        }
-    };
+    let current_canonical = crate::sources::canonical(current);
     if matches!(how, LinkOpen::Here { .. }) && target == current_canonical {
         if let Some(fragment) = fragment {
             let _ = document::eval(&scroll_to_heading_js(&fragment));
         }
-        return true;
+        return;
     }
 
     tracing::debug!(%target, "Opening document link");
@@ -67,11 +107,54 @@ pub fn open_document_link(
             state.navigate_to_file(target);
         }
     }
-    true
 }
 
 /// JavaScript that scrolls the heading with `id` into view, if it exists.
 pub fn scroll_to_heading_js(id: &str) -> String {
     let id_json = serde_json::to_string(id).unwrap_or_else(|_| "null".to_string());
     format!("window.Arto?.scroll?.toHeading?.({id_json});")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn with_state(f: impl FnOnce(AppState)) {
+        fn app() -> Element {
+            rsx! {}
+        }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || f(AppState::default()));
+    }
+
+    fn at(path: &str) -> Location {
+        Location::from(Path::new(path))
+    }
+
+    #[test]
+    fn a_link_answered_while_its_document_is_still_on_screen_is_followed() {
+        with_state(|mut state| {
+            state.update_document(|document| document.navigate_to(at("/a.md")));
+            let clicked = Clicked::in_window(&state, &at("/a.md"));
+
+            assert!(clicked.still_applies(&state));
+        });
+    }
+
+    #[test]
+    fn a_link_answered_after_the_reader_moved_on_is_dropped() {
+        with_state(|mut state| {
+            state.update_document(|document| document.navigate_to(at("/a.md")));
+            let clicked = Clicked::in_window(&state, &at("/a.md"));
+
+            state.update_document(|document| document.navigate_to(at("/b.md")));
+            assert!(!clicked.still_applies(&state));
+
+            // Back on the same document is a newer move all the same.
+            state.update_document(|document| document.navigate_to(at("/a.md")));
+            assert!(!clicked.still_applies(&state));
+        });
+    }
 }

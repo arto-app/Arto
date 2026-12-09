@@ -22,9 +22,7 @@ use crate::utils::page_runtime::once_arto_has;
 /// How the page names the document it is asked to draw highlights on, and
 /// names it back in what it reports.
 pub(crate) fn doc_name(document: &Location) -> String {
-    match document {
-        Location::Local(path) => path.to_string_lossy().into_owned(),
-    }
+    document.to_string()
 }
 
 /// What the page says: that it is ready to draw highlights, what it found

@@ -134,6 +134,12 @@ pub(crate) struct Store {
     max_bytes: u64,
     /// Serializes the read-modify-write of the open list across windows.
     open_lock: Mutex<()>,
+    /// Whether what a lens answered about a document may be kept on this
+    /// disk. An answer is the document in other words — a translation is
+    /// all of it — so a source that keeps its text off the disk has its
+    /// answers kept in `in_memory` alone, the one saved last at the back.
+    persists: fn(&Location) -> bool,
+    in_memory: Mutex<Vec<(Location, String, Record)>>,
 }
 
 impl Store {
@@ -142,12 +148,23 @@ impl Store {
             root,
             max_bytes,
             open_lock: Mutex::new(()),
+            persists: |document| crate::sources::capabilities(document).persist_text,
+            in_memory: Mutex::new(Vec::new()),
         }
     }
 
     /// What `lens_id` answered about `document`, empty when it answered
     /// nothing yet or the record cannot be read.
     pub(crate) fn load(&self, document: &Location, lens_id: &str) -> Record {
+        if !(self.persists)(document) {
+            return self
+                .in_memory
+                .lock()
+                .iter()
+                .find(|(at, lens, _)| at == document && lens == lens_id)
+                .map(|(_, _, record)| record.clone())
+                .unwrap_or_default();
+        }
         let path = self.record_path(document, lens_id);
         let record = fs::read(&path)
             .ok()
@@ -172,6 +189,24 @@ impl Store {
             version: VERSION,
             entries: record.entries.clone(),
         };
+        if !(self.persists)(document) {
+            let mut in_memory = self.in_memory.lock();
+            in_memory.retain(|(at, lens, _)| !(at == document && lens == lens_id));
+            in_memory.push((document.clone(), lens_id.to_string(), record));
+            let size = |record: &Record| -> u64 {
+                record
+                    .entries
+                    .iter()
+                    .map(|entry| entry.answer.len() as u64)
+                    .sum()
+            };
+            let mut total: u64 = in_memory.iter().map(|(_, _, record)| size(record)).sum();
+            while total > self.max_bytes && in_memory.len() > 1 {
+                let (_, _, gone) = in_memory.remove(0);
+                total -= size(&gone);
+            }
+            return Ok(());
+        }
         let path = self.record_path(document, lens_id);
         write_atomically(&path, &serde_json::to_vec(&record)?)?;
         evict(&self.root, self.max_bytes, &path, &[OPEN_FILE]);
@@ -214,11 +249,17 @@ impl Store {
     /// Delete what `lens_id` answered about `document`, and forget that the
     /// document had it open.
     pub(crate) fn delete(&self, document: &Location, lens_id: &str) {
-        let path = self.record_path(document, lens_id);
-        if let Err(error) = fs::remove_file(&path) {
-            if error.kind() != io::ErrorKind::NotFound {
-                tracing::warn!(%error, "a lens's answers were not deleted");
+        if (self.persists)(document) {
+            let path = self.record_path(document, lens_id);
+            if let Err(error) = fs::remove_file(&path) {
+                if error.kind() != io::ErrorKind::NotFound {
+                    tracing::warn!(%error, "a lens's answers were not deleted");
+                }
             }
+        } else {
+            self.in_memory
+                .lock()
+                .retain(|(at, lens, _)| !(at == document && lens == lens_id));
         }
         self.forget(document, lens_id);
     }
@@ -263,9 +304,7 @@ impl Store {
 
 /// What a document is filed under: its path as the page names it.
 fn document_name(document: &Location) -> String {
-    match document {
-        Location::Local(path) => path.to_string_lossy().into_owned(),
-    }
+    document.to_string()
 }
 
 fn hex(bytes: &Key) -> String {
@@ -289,6 +328,26 @@ mod tests {
 
     fn store(dir: &tempfile::TempDir, max_bytes: u64) -> Store {
         Store::new(dir.path().to_path_buf(), max_bytes)
+    }
+
+    #[test]
+    fn answers_about_a_document_whose_source_keeps_no_text_on_disk_stay_in_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store {
+            persists: |_| false,
+            ..store(&dir, MAX_BYTES)
+        };
+        let mut record = Record::default();
+        record.put("document", &key(1), "訳");
+
+        store.save(&local(DOC), "translate", &record).unwrap();
+
+        assert_eq!(store.load(&local(DOC), "translate"), record);
+        assert!(store.load(&local(DOC), "summarize").is_empty());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        store.delete(&local(DOC), "translate");
+        assert!(store.load(&local(DOC), "translate").is_empty());
     }
 
     #[test]

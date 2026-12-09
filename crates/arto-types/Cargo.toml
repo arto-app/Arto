@@ -15,6 +15,7 @@ categories = ["config"]
 publish = false
 
 [dependencies]
+percent-encoding.workspace = true
 serde.workspace = true
 schemars = { workspace = true, optional = true }
 thiserror.workspace = true

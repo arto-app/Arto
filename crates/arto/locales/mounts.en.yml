@@ -1,0 +1,4 @@
+mounts:
+  not_started: "The driver could not be started: %{error}"
+  unreachable: "The driver stopped answering. Open the source again to restart it."
+  unknown: "This source is not mounted any more."

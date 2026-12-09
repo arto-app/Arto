@@ -19,9 +19,11 @@ pub(super) fn add_picked_directory(state: &mut AppState) {
 }
 
 pub(super) fn reveal_current_in_finder(state: &AppState) {
-    if let Some(location) = get_current_location(state) {
-        let Location::Local(file) = location;
-        crate::utils::file_operations::reveal_in_finder(&file);
+    if let Some(file) = get_current_location(state)
+        .as_ref()
+        .and_then(crate::sources::local_path)
+    {
+        crate::utils::file_operations::reveal_in_finder(file);
     }
 }
 
@@ -54,7 +56,7 @@ pub(super) fn open_link_from_cursor(state: &mut AppState, open_in_new_window: bo
     let Some(current) = get_current_location(state) else {
         return;
     };
-    let mut app_state = *state;
+    let app_state = *state;
 
     spawn_detached(async move {
         let js =
@@ -79,6 +81,6 @@ pub(super) fn open_link_from_cursor(state: &mut AppState, open_in_new_window: bo
                 scroll_anchor: *app_state.current_scroll_anchor.read(),
             }
         };
-        open_document_link(&mut app_state, &current, &href, how);
+        open_document_link(&app_state, &current, &href, how);
     });
 }

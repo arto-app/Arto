@@ -15,28 +15,50 @@
 //! re-rendered would otherwise race the WebView still loading the last one.
 
 use arto_markdown::DeferredImage;
+use arto_types::Location;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{LazyLock, RwLock};
 
-/// What serving an image needs: where it is, and what to call it.
+/// What serving an image needs: the document that named it, whose source
+/// is asked for it; where the render found it; and what the render called
+/// it, which stands when the source does not say.
 #[derive(Clone)]
 pub struct Registered {
+    pub document: Location,
     pub path: PathBuf,
     pub mime: &'static str,
+}
+
+impl Registered {
+    /// The image's bytes as its source gives them now, with the media type
+    /// to serve them as.
+    ///
+    /// Bounded for the same reason the render is: the file is read now, not
+    /// when the document was rendered, and by now it may have grown or been
+    /// replaced by something that is not an image at all.
+    pub async fn fetch(&self) -> Option<(String, Vec<u8>)> {
+        let fetched =
+            crate::sources::fetch(&self.document, &self.path, arto_markdown::MAX_IMAGE_BYTES)
+                .await?;
+        let media_type = fetched.media_type.unwrap_or_else(|| self.mime.to_string());
+        Some((media_type, fetched.bytes))
+    }
 }
 
 static REGISTRY: LazyLock<RwLock<HashMap<String, Registered>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 
-/// Agree to serve every image in `images`.
-pub fn register(images: Vec<DeferredImage>) {
+/// Agree to serve every image in `images`, which the document at
+/// `document` named.
+pub fn register(document: &Location, images: Vec<DeferredImage>) {
     if images.is_empty() {
         return;
     }
     let mut registry = REGISTRY.write().expect("image registry is not poisoned");
     for image in images {
-        registry.entry(image.id).or_insert(Registered {
+        registry.entry(image.id).or_insert_with(|| Registered {
+            document: document.clone(),
             path: image.path,
             mime: image.mime,
         });
@@ -113,19 +135,15 @@ const URL_PREFIX: &str = if cfg!(windows) {
 /// document: the clipboard, mostly. A WebView cannot rasterize an image it
 /// fetched from the app's origin — the canvas it draws to is tainted and
 /// reading it back throws — so the bytes go the other way instead.
-pub fn data_url_for(src: &str) -> Option<String> {
+pub async fn data_url_for(src: &str) -> Option<String> {
     use base64::Engine as _;
 
     let id = id_in(src)?;
     let image = resolve(id)?;
-    // Bounded for the same reason serving one is: the file is read now, not
-    // when the document was rendered, and by now it may have grown or been
-    // replaced by something that is not an image at all.
-    let bytes = super::read_bounded(&image.path, arto_markdown::MAX_IMAGE_BYTES)?;
+    let (media_type, bytes) = image.fetch().await?;
 
     Some(format!(
-        "data:{};base64,{}",
-        image.mime,
+        "data:{media_type};base64,{}",
         base64::engine::general_purpose::STANDARD.encode(&bytes)
     ))
 }
@@ -133,6 +151,10 @@ pub fn data_url_for(src: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn doc() -> Location {
+        Location::from(PathBuf::from("/tmp/doc.md"))
+    }
 
     fn image(id: &str, path: &str) -> DeferredImage {
         DeferredImage {
@@ -149,7 +171,7 @@ mod tests {
 
     #[test]
     fn a_registered_id_resolves_to_its_file() {
-        register(vec![image("test-registered", "/tmp/hero.png")]);
+        register(&doc(), vec![image("test-registered", "/tmp/hero.png")]);
 
         let found = resolve("test-registered").expect("registered");
         assert_eq!(found.path, PathBuf::from("/tmp/hero.png"));
@@ -160,7 +182,7 @@ mod tests {
     /// renderer and the WebView.
     #[test]
     fn copied_text_names_the_file_rather_than_the_url() {
-        register(vec![image("testrewrite", "/tmp/hero.png")]);
+        register(&doc(), vec![image("testrewrite", "/tmp/hero.png")]);
         let url = format!("{URL_PREFIX}testrewrite.png");
 
         assert_eq!(with_paths_for_urls(&url), "/tmp/hero.png");
@@ -185,18 +207,26 @@ mod tests {
     /// still a remote URL: the registry answers for this origin only.
     #[test]
     fn a_foreign_url_shaped_like_the_apps_resolves_to_nothing() {
-        register(vec![image("testforeign", "/tmp/hero.png")]);
+        register(&doc(), vec![image("testforeign", "/tmp/hero.png")]);
 
         assert!(path_for("https://example.com/img/testforeign.png").is_none());
-        assert!(data_url_for("https://example.com/img/testforeign.png").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_foreign_url_has_no_data_url() {
+        register(&doc(), vec![image("testforeign", "/tmp/hero.png")]);
+
+        assert!(data_url_for("https://example.com/img/testforeign.png")
+            .await
+            .is_none());
     }
 
     /// Re-rendering the same document registers the same ids again, which
     /// must not disturb what the WebView is already loading.
     #[test]
     fn registering_an_id_twice_keeps_the_first_answer() {
-        register(vec![image("test-twice", "/tmp/first.png")]);
-        register(vec![image("test-twice", "/tmp/second.png")]);
+        register(&doc(), vec![image("test-twice", "/tmp/first.png")]);
+        register(&doc(), vec![image("test-twice", "/tmp/second.png")]);
 
         assert_eq!(
             resolve("test-twice").expect("registered").path,

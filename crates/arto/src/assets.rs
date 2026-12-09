@@ -32,12 +32,10 @@
 mod frontend;
 pub mod images;
 
-use arto_markdown::MAX_IMAGE_BYTES;
 use dioxus::desktop::wry::http::{Request, Response};
 use dioxus::desktop::wry::{RequestAsyncResponder, WebViewId};
 use dioxus::desktop::Config;
 use std::borrow::Cow;
-use std::io::Read;
 
 /// The scheme the app answers on.
 ///
@@ -71,7 +69,18 @@ pub fn with_asset_protocol(config: Config) -> Config {
                 // The id is hexadecimal; anything from the first dot on is the
                 // extension the render put there for the reader's benefit.
                 let id = segment.split('.').next().unwrap_or_default().to_string();
-                std::thread::spawn(move || responder.respond(respond_with_image(&id)));
+                // The image is its source's to give, which may take a round
+                // trip; the window is not held up while it does.
+                match tokio::runtime::Handle::try_current() {
+                    Ok(runtime) => {
+                        runtime
+                            .spawn(async move { responder.respond(respond_with_image(&id).await) });
+                    }
+                    Err(error) => {
+                        tracing::debug!(%error, "No runtime to fetch an image on");
+                        responder.respond(not_found());
+                    }
+                }
                 return;
             }
 
@@ -105,38 +114,24 @@ fn respond(path: &str) -> Response<Cow<'static, [u8]>> {
 /// image instead. It has to be repeated here because the file is only read
 /// now: it may have grown, or been replaced by something that is not an
 /// image at all, since the document was rendered.
-fn respond_with_image(id: &str) -> Response<Cow<'static, [u8]>> {
+async fn respond_with_image(id: &str) -> Response<Cow<'static, [u8]>> {
     let Some(image) = images::resolve(id) else {
         tracing::debug!(id, "Image was never registered by a render");
         return not_found();
     };
 
-    let Some(bytes) = read_bounded(&image.path, MAX_IMAGE_BYTES) else {
+    let Some((media_type, bytes)) = image.fetch().await else {
         return not_found();
     };
 
     Response::builder()
         .status(200)
-        .header("Content-Type", image.mime)
+        .header("Content-Type", media_type)
         .header("Access-Control-Allow-Origin", "*")
         // The id changes when the file does, so what it names cannot.
         .header("Cache-Control", "public, max-age=31536000, immutable")
         .body(Cow::Owned(bytes))
         .expect("a response with a body and valid headers")
-}
-
-fn read_bounded(path: &std::path::Path, max_size: u64) -> Option<Vec<u8>> {
-    let file = std::fs::File::open(path)
-        .inspect_err(|error| tracing::debug!(?path, %error, "Image could not be opened"))
-        .ok()?;
-
-    let mut bytes = Vec::new();
-    file.take(max_size + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() as u64 > max_size {
-        tracing::debug!(?path, limit = max_size, "Image is over the size limit");
-        return None;
-    }
-    Some(bytes)
 }
 
 fn not_found() -> Response<Cow<'static, [u8]>> {
@@ -273,26 +268,29 @@ mod tests {
 
     /// The registry, not the path in the URL, is what decides that an image
     /// may be read: an id no render handed over names nothing.
-    #[test]
-    fn an_image_nobody_registered_is_refused() {
-        assert_eq!(respond_with_image("0123456789abcdef").status(), 404);
-        assert_eq!(respond_with_image("").status(), 404);
+    #[tokio::test]
+    async fn an_image_nobody_registered_is_refused() {
+        assert_eq!(respond_with_image("0123456789abcdef").await.status(), 404);
+        assert_eq!(respond_with_image("").await.status(), 404);
     }
 
     /// The extension is for whoever reads the URL; the id alone resolves it.
-    #[test]
-    fn a_registered_image_is_served_under_its_extension() {
+    #[tokio::test]
+    async fn a_registered_image_is_served_under_its_extension() {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("hero.png");
         std::fs::write(&path, [0x89, 0x50, 0x4E, 0x47]).unwrap();
 
-        images::register(vec![arto_markdown::DeferredImage {
-            id: "testserved".to_string(),
-            path,
-            mime: "image/png",
-        }]);
+        images::register(
+            &arto_types::Location::from(dir.path().join("doc.md")),
+            vec![arto_markdown::DeferredImage {
+                id: "testserved".to_string(),
+                path,
+                mime: "image/png",
+            }],
+        );
 
-        let response = respond_with_image("testserved");
+        let response = respond_with_image("testserved").await;
         assert_eq!(response.status(), 200);
         assert_eq!(response.headers()["Content-Type"], "image/png");
         assert_eq!(response.body().as_ref(), [0x89, 0x50, 0x4E, 0x47]);

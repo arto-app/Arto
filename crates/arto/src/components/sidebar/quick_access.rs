@@ -39,7 +39,7 @@ fn load_starred() -> Vec<StarredDocument> {
         .items
         .iter()
         .enumerate()
-        .filter(|(_, bookmark)| !bookmark.is_dir())
+        .filter(|(_, bookmark)| bookmark.is_starred_document())
         .map(|(index, bookmark)| StarredDocument {
             index,
             location: bookmark.location.clone(),

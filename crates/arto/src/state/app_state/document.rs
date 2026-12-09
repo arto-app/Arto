@@ -47,6 +47,8 @@ pub enum Unreadable {
     NotText,
     /// Anything else, as the system worded it.
     Other(String),
+    /// The source could not give it, and why, in its own words.
+    Source(crate::sources::SourceError),
 }
 
 impl From<&std::io::Error> for Unreadable {
@@ -99,9 +101,10 @@ impl Document {
     /// The name to put in the header and the window title.
     pub fn display_name(&self) -> String {
         match &self.content {
-            DocumentContent::File(location) | DocumentContent::FileError(location, _) => location
-                .name()
-                .unwrap_or_else(|| t!("app.document.unnamed").into_owned()),
+            DocumentContent::File(location) | DocumentContent::FileError(location, _) => {
+                crate::sources::name(location)
+                    .unwrap_or_else(|| t!("app.document.unnamed").into_owned())
+            }
             DocumentContent::None => t!("app.document.welcome").into_owned(),
         }
     }

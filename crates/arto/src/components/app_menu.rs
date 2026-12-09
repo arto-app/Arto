@@ -76,11 +76,11 @@ pub fn AppMenu(on_close: EventHandler<()>) -> Element {
                 } }
                 ContextMenuSeparator {}
                 ContextMenuItem { label: t!("app_menu.file.copy_file_path").to_string(), shortcut: shortcut("clipboard.copy_file_path"), icon: Some(IconName::Copy), disabled: !has_file, on_click: { let f = current_file.clone(); move |_| {
-                    if let Some(location) = &f { let arto_types::Location::Local(file) = location; crate::utils::clipboard::copy_text(file.to_string_lossy()); }
+                    if let Some(file) = f.as_ref().and_then(crate::sources::local_path) { crate::utils::clipboard::copy_text(file.to_string_lossy()); }
                     close();
                 } } }
                 ContextMenuItem { label: t!("app_menu.file.reveal_in_finder").to_string(), shortcut: shortcut("file.reveal_in_finder"), icon: Some(IconName::Folder), disabled: !has_file, on_click: { let f = current_file.clone(); move |_| {
-                    if let Some(location) = &f { let arto_types::Location::Local(file) = location; crate::utils::file_operations::reveal_in_finder(file); }
+                    if let Some(file) = f.as_ref().and_then(crate::sources::local_path) { crate::utils::file_operations::reveal_in_finder(file); }
                     close();
                 } } }
                 ContextMenuSeparator {}

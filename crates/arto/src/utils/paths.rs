@@ -80,14 +80,6 @@ pub fn true_spelling(path: &Path) -> std::path::PathBuf {
     path.to_path_buf()
 }
 
-/// A document's location as its own source spells it: a file's
-/// [`true_spelling`].
-pub fn true_location(location: &Location) -> Location {
-    match location {
-        Location::Local(path) => Location::Local(true_spelling(path)),
-    }
-}
-
 /// One spelling per directory, so containment and equality can be trusted.
 ///
 /// For comparison only — never for storage. The lowercasing below would put
@@ -139,12 +131,7 @@ fn lexically_normal(path: &Path) -> PathBuf {
 /// Unlike [`canonical_key`] the case is kept, because the key is written into
 /// the record and read back as a path.
 pub fn storage_key(document: &Location) -> String {
-    match document {
-        Location::Local(path) => {
-            let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-            true_spelling(&real).to_string_lossy().into_owned()
-        }
-    }
+    crate::sources::true_location(&crate::sources::canonical(document)).to_string()
 }
 
 /// A document as the lists name it: the folder it sits in, then its own name.
@@ -153,16 +140,8 @@ pub fn storage_key(document: &Location) -> String {
 /// a whole path does not fit a column, so every list that offers documents
 /// says exactly this much and keeps the path for the row's title.
 pub fn short_name(document: &Location) -> String {
-    let Location::Local(path) = document;
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string());
-
-    match folder_name(path) {
-        folder if folder.is_empty() => name,
-        folder => format!("{folder}/{name}"),
-    }
+    let (folder, name) = split_name(document);
+    format!("{folder}{name}")
 }
 
 /// The same name in its two halves: the folder with its slash, and the file.
@@ -171,13 +150,9 @@ pub fn short_name(document: &Location) -> String {
 /// all it is there for, so a list draws it a step quieter than the name it
 /// qualifies. Splitting is this function's job rather than each list's.
 pub fn split_name(document: &Location) -> (String, String) {
-    let Location::Local(path) = document;
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string());
+    let name = crate::sources::name(document).unwrap_or_else(|| document.to_string());
 
-    match folder_name(path) {
+    match folder_name(document) {
         folder if folder.is_empty() => (String::new(), name),
         folder => (format!("{folder}/"), name),
     }
@@ -188,10 +163,9 @@ pub fn split_name(document: &Location) -> (String, String) {
 /// What a narrow column can afford: `daily.md` beside `notes` says which of
 /// the three `daily.md`s this is, where the whole path would be the row and
 /// leave no room for the name. The path itself is a tooltip away.
-fn folder_name(path: &Path) -> String {
-    path.parent()
-        .and_then(|parent| parent.file_name())
-        .map(|name| name.to_string_lossy().into_owned())
+fn folder_name(document: &Location) -> String {
+    crate::sources::parent(document)
+        .and_then(|parent| crate::sources::name(&parent))
         .unwrap_or_default()
 }
 
@@ -276,6 +250,22 @@ mod tests {
         );
     }
 
+    /// The key is what the records on disk are filed under, so for a file it
+    /// is the bytes it always was: the canonical path, as the filesystem
+    /// spells it.
+    #[test]
+    fn storage_key_of_a_file_is_its_true_canonical_path() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let file = temp.path().join("notes.md");
+        std::fs::write(&file, "").unwrap();
+        let real = file.canonicalize().unwrap();
+
+        assert_eq!(
+            storage_key(&Location::from(file)),
+            true_spelling(&real).to_string_lossy().into_owned()
+        );
+    }
+
     #[test]
     fn storage_key_of_a_missing_file_is_its_path() {
         assert_eq!(
@@ -332,14 +322,14 @@ mod tests {
     #[test]
     fn a_folder_is_named_by_its_last_component() {
         assert_eq!(
-            folder_name(&PathBuf::from("/a/b/notes/daily.md")),
+            folder_name(&Location::from(p("/a/b/notes/daily.md"))),
             "notes".to_string()
         );
     }
 
     #[test]
     fn a_document_at_the_root_has_no_folder_name() {
-        assert_eq!(folder_name(&PathBuf::from("/daily.md")), String::new());
+        assert_eq!(folder_name(&Location::from(p("/daily.md"))), String::new());
     }
 
     #[test]
