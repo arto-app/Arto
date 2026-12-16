@@ -13,5 +13,6 @@ rules:
   self-repository:
     ignore:
       - ci.yml
+      - native.yml
       - bundle.yml
       - release.yml
