@@ -114,7 +114,7 @@
               # 2. Run: nix build .#frontend-assets
               # 3. Copy the expected hash from error message
               # 4. Update hash value below
-              hash = "sha256-ODrZyApcr/9EoTrUPxBLJDMLHfKyjNEetNjvoteCyS4=";
+              hash = "sha256-c2GYV0Dl+qnEjDSyc6eM2Z7mGI+aRkUc6ZvdEQdtY1E=";
               fetcherVersion = 3;
             };
 
