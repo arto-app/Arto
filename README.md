@@ -125,6 +125,14 @@ It asks which directories Claude may open files under; left empty, that is the p
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for development setup and guidelines.
 
+Routine CI runs checks and Linux bundles on Linux. After building frontend
+assets (`just frontend::setup frontend::assets`), `nix develop .#cross -c just darwin` cross-compiles and links macOS Rust code/tests and the Quick Look C
+ABI, without executing them. Use **Native verification** for macOS/Windows
+runtime tests and bundles, or **Bundle** to select individual package targets.
+The Swift Quick Look shim, signing and installers require native toolchains.
+Releases retain every supported target and the Darwin Nix cache. Native
+checks have no scheduled runs.
+
 ## Sponsors
 
 <p align="center">

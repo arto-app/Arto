@@ -25,7 +25,7 @@ jobs:
     uses: lambdalisue/nix-github-release/.github/workflows/build.yml@v0.1.3
     with:
       packages: arto arto-page
-      runners: '["blacksmith-6vcpu-macos-15", "blacksmith-4vcpu-ubuntu-2404", "blacksmith-4vcpu-ubuntu-2404-arm"]'
+      runners: '["blacksmith-4vcpu-ubuntu-2404", "blacksmith-4vcpu-ubuntu-2404-arm"]'
       # A cold cache (e.g. after a source-hash bump invalidates `arto-deps`)
       # makes the full dependency + crate build exceed 30m on the ubuntu runner.
       timeout-minutes: 60
