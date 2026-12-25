@@ -15,13 +15,35 @@ pub struct Mount {
     pub id: String,
     /// What the panel calls the source.
     pub label: String,
+    /// A driver included in Arto. Omit `command` when choosing one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver: Option<BuiltinDriver>,
     /// The driver to start: the program, then its arguments. It is run as
     /// is, without a shell.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub command: Vec<String>,
     /// Handed to the driver untouched when it starts: which workspace,
     /// which channels. What it may hold is the driver's to say.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub settings: Value,
+}
+
+/// Drivers included in the application, requiring no separate executable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum BuiltinDriver {
+    Slite,
+}
+
+/// A new source's stable identity, without taking one already in use.
+pub fn unused_mount_id(mounts: &[Mount], base: &str) -> String {
+    if !mounts.iter().any(|mount| mount.id == base) {
+        return base.to_string();
+    }
+    (2..)
+        .map(|n| format!("{base}-{n}"))
+        .find(|id| !mounts.iter().any(|mount| mount.id == *id))
+        .expect("a finite list cannot take every id")
 }
 
 /// Why a configured mount cannot be offered.
@@ -35,6 +57,8 @@ pub enum MountError {
     DuplicateId(String),
     #[error("mount {0:?} has no command to start its driver")]
     NoCommand(String),
+    #[error("mount {0:?} names both an included driver and an external command")]
+    DriverAndCommand(String),
 }
 
 /// The mounts that can be offered, and what is wrong with the others.
@@ -79,10 +103,13 @@ fn own_problem(mount: &Mount) -> Option<MountError> {
         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
         Some(MountError::InvalidId(mount.id.clone()))
-    } else if mount
-        .command
-        .first()
-        .is_none_or(|program| program.is_empty())
+    } else if mount.driver.is_some() && !mount.command.is_empty() {
+        Some(MountError::DriverAndCommand(mount.id.clone()))
+    } else if mount.driver.is_none()
+        && mount
+            .command
+            .first()
+            .is_none_or(|program| program.is_empty())
     {
         Some(MountError::NoCommand(mount.id.clone()))
     } else {
@@ -100,6 +127,7 @@ mod tests {
         Mount {
             id: id.into(),
             label: id.to_uppercase(),
+            driver: None,
             command: vec!["wiki-driver".into()],
             settings: Value::Null,
         }
@@ -196,5 +224,33 @@ mod tests {
             ["kb"]
         );
         assert_eq!(errors, [MountError::DuplicateId("wiki".into())]);
+    }
+
+    #[test]
+    fn a_built_in_driver_needs_no_external_program() {
+        let mount: Mount = serde_json::from_value(json!({
+            "id": "slite", "label": "Team", "driver": "slite"
+        }))
+        .unwrap();
+        assert_eq!(mount.driver, Some(BuiltinDriver::Slite));
+        assert!(mount.command.is_empty());
+        assert!(usable_mounts(&[mount]).1.is_empty());
+    }
+
+    #[test]
+    fn a_mount_cannot_name_both_a_built_in_driver_and_a_program() {
+        let mut mount = mount("slite");
+        mount.driver = Some(BuiltinDriver::Slite);
+        assert_eq!(
+            usable_mounts(&[mount]).1,
+            [MountError::DriverAndCommand("slite".into())]
+        );
+    }
+
+    #[test]
+    fn adding_a_driver_does_not_reuse_an_existing_sources_identity() {
+        let mounts = [mount("slite"), mount("slite-2"), mount("wiki")];
+        assert_eq!(unused_mount_id(&mounts, "slite"), "slite-3");
+        assert_eq!(unused_mount_id(&mounts, "source"), "source");
     }
 }

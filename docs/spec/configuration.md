@@ -286,14 +286,18 @@ is described in [Writing a driver](./drivers.md).
 | --- | --- |
 | `id` | What the source is known by: letters, digits, `-` and `_`, unique among the mounts |
 | `label` | What the panel calls it |
-| `command` | The driver to start: the program, then its arguments, run without a shell |
+| `driver` | A driver included in Arto: `slite`. Omit `command` when using this |
+| `command` | An external driver: the program, then its arguments, run without a shell. Omit `driver` when using this |
 | `settings` | Handed to the driver as it is; what it may hold is the driver's to say |
 
 Each source is shown in the panel's Places face below the folders, and its
 documents are read like files: they keep their place in the history, the
 stars and the highlights, as long as the mount keeps its `id`. Arto only
 reads a source, never writes to it. A mount with a mistake in it — an empty
-or repeated `id`, no `command` — is left out, and the others still apply.
+or repeated `id`, neither or both of `driver` and `command` — is left out,
+and the others still apply. Drivers can also be added, renamed and removed
+in Preferences > Drivers. An external driver's command and JSON settings
+can be edited there.
 
 ## Editor support
 

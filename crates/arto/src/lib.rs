@@ -7,6 +7,7 @@ pub mod cli;
 mod components;
 mod config;
 mod document_link;
+pub mod drivers;
 mod events;
 mod files;
 mod fuzzy;

@@ -154,6 +154,9 @@
                 # The interface's translations, read by rust_i18n::i18n! and
                 # include_str! as the app crate compiles.
                 (root + /crates/arto/locales)
+                # Shown in Preferences beside the settings of a driver, and
+                # embedded with include_str! like the translations.
+                (root + /docs/spec/drivers.md)
                 # Dioxus.toml references the icon, Info.plist, the NSIS hook
                 # and LICENSE by relative path from the app crate. Only those
                 # subtrees are included: the Quick Look shim and the bundle

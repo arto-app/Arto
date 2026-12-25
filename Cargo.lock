@@ -220,6 +220,7 @@ dependencies = [
  "arboard",
  "arto-config",
  "arto-driver",
+ "arto-driver-slite",
  "arto-keybindings",
  "arto-lsp",
  "arto-markdown",
@@ -303,6 +304,22 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "arto-driver-slite"
+version = "0.0.0"
+dependencies = [
+ "arto-driver",
+ "chrono",
+ "indoc",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+ "ureq",
 ]
 
 [[package]]

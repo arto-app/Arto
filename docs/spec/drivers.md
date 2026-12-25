@@ -6,8 +6,58 @@ is first needed, asks it for what the reader opens, and stops it when Arto
 quits. Arto shows the source as a tree in the panel, and reads its documents
 as it reads files, but never writes to it.
 
-The driver owns everything about the service it speaks to, signing in
-included. Arto never sees the service's credentials.
+An external driver owns everything about the service it speaks to, signing
+in included. Its credentials belong in its own credential store. The
+built-in Slite driver's credential handling is described in [Slite](slite.md).
+
+## Connecting a custom driver
+
+The custom driver option is for programs that implement this protocol. A
+command that prints Markdown once, an ordinary service CLI, and an MCP
+server do not implement it merely by using standard input and output.
+Obtain an Arto-compatible driver from its author or implement one using
+the reference below.
+
+In Preferences > Drivers, choose Custom driver and add it. Give the
+connection a name, then enter the executable's absolute path on the first
+line of Command and each argument on a separate following line. For a
+driver that accepts a profile argument, this might be:
+
+```text
+/absolute/path/to/my-driver
+--profile
+work
+```
+
+These are three separate arguments to process creation: the executable
+and two arguments. A path containing spaces stays on one line without
+quotes. Arto does not run a shell, expand `~` or environment variables, or
+interpret pipes. For a script, use the interpreter's absolute path as the
+executable and the script's absolute path as its first argument.
+
+Driver settings accepts any JSON value, passed unchanged in the first
+`initialize` request. The driver author defines its fields; Arto has no
+universal service URL or API key field for external drivers. For example,
+`{"workspace": "example"}` is useful only if that driver accepts a
+`workspace` setting. Leave `null` if no settings are needed. Settings are
+stored in `config.json`, not the system credential store.
+
+Command edits are saved automatically. JSON edits are saved with Apply
+settings. Test connection starts a temporary driver process and checks
+initialization; it does not verify reading every document. The configuration
+form includes setup guidance and this protocol reference for offline use.
+
+## Implementing a driver
+
+Every driver answers `initialize`, `source/children`, `source/read` and
+`source/resolve`. Search and file fetching are optional. Keep the process
+alive to answer multiple requests, use stable entry keys, and exit on the
+`exit` notification or standard input EOF.
+
+Rust authors can implement the `arto_driver::Driver` trait and call
+`arto_driver::serve` to handle framing, dispatch, initialization checks and
+notifications. Other languages can implement the same wire protocol
+directly; no Rust dependency is required.
 
 ## The connection
 
@@ -22,6 +72,26 @@ Content-Length: 76\r\n
 \r\n
 {"jsonrpc":"2.0","id":1,"method":"source/children","params":{"key":"guide"}}
 ```
+
+The header's length is the number of UTF-8 bytes in the JSON body. The
+header ends with a blank CRLF line; the body does not need a trailing
+newline. Flush standard output after each message. Standard output carries
+only protocol messages, never logging or a startup banner.
+
+For example, these are the JSON bodies of a minimal initialization exchange
+(each body must have its own framing header):
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"settings":null}}
+```
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{"root":{"key":"root","title":"My source","kind":"container"},"capabilities":{}}}
+```
+
+Answer each request with the same `id`, containing either `result` or an
+`error` object such as `{"code":-32011,"message":"Document not found"}`.
+Notifications have no `id` and receive no response.
 
 Arto may send a request before the previous one is answered, and matches
 answers to requests by id; a driver may answer them in any order. A request

@@ -10,6 +10,7 @@
 //! session.
 
 mod process;
+pub(crate) use process::ProcessConnector;
 mod registry;
 
 pub use registry::*;

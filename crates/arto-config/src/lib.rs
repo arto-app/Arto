@@ -311,6 +311,7 @@ mod tests {
                 shortcut: None,
             }],
             mounts: vec![Mount {
+                driver: None,
                 id: "wiki".to_string(),
                 label: "Wiki".to_string(),
                 command: vec!["wiki-driver".to_string()],
