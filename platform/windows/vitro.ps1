@@ -45,6 +45,10 @@ if (-not (Test-Path (Join-Path $just 'just.exe'))) {
 # Git's installer puts only Git\cmd on PATH; bash and sh live in Git\bin.
 $env:Path = @((Join-Path $tools $node), $just, "$env:ProgramFiles\Git\bin", $env:Path) -join ';'
 
+# Cargo checks out the llama.cpp submodule under its home, where some of its
+# paths pass 260 characters.
+git config --global core.longpaths true
+
 # corepack writes its pnpm shim beside node.exe, so it needs no
 # administrator; COREPACK_ENABLE_DOWNLOAD_PROMPT keeps the first pnpm call
 # from waiting on a question nobody can answer.

@@ -83,6 +83,9 @@ pub async fn available_models(source: &ModelSource) -> Result<Vec<String>, Model
 }
 
 async fn look_up(source: &ModelSource) -> Result<Vec<String>, ModelsError> {
+    if source.agent == LensAgent::Builtin {
+        return Ok(vec![crate::builtin::models::PLAMO_ID.to_string()]);
+    }
     let invocation = agent::invocation(&source.lens());
     let listing = match (&invocation.transport, agent::adapter(source.agent)) {
         (Transport::Process { argv } | Transport::AppServer { argv }, Adapter::Program(agent)) => {
@@ -97,7 +100,9 @@ async fn look_up(source: &ModelSource) -> Result<Vec<String>, ModelsError> {
         }
         _ => return Ok(Vec::new()),
     };
-    Ok(agent::reader(source.agent).models(&listing)?)
+    Ok(agent::reader(source.agent)
+        .expect("an external agent has a reader")
+        .models(&listing)?)
 }
 
 /// Run the agent's program alone with `args` in place of the flags a lens

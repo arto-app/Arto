@@ -1,8 +1,8 @@
 # Lenses
 
-A lens is something you look at a document through: a command-line agent, a
-language-model server or a command of your own is handed the document's
-source, and its answer is shown with the document — a translation in the
+A lens is something you look at a document through: a built-in model,
+a command-line agent, a language-model server or a command of your own is
+handed the document's source, and its answer is shown with the document — a translation in the
 document's places, a summary on request, a note beside each paragraph. Arto never writes an
 answer into the file; what a command of your own, or an agent allowed
 `shell`, does on its own is outside that — see
@@ -10,7 +10,7 @@ answer into the file; what a command of your own, or an agent allowed
 
 Arto reaches out to nothing on its own. A lens runs only when you open it,
 and only what you configured it with is handed the text it looks at: a
-program on your machine, or the server you named. Whether the text leaves the
+built-in model, a program on your machine, or the server you named. Whether the text leaves the
 machine is up to what you chose — an Ollama server on your own machine keeps
 it there.
 
@@ -19,8 +19,9 @@ flowchart LR
     D[The document on disk] -- read, never written --> A[Arto]
     A -- prompt and text --> C["claude, codex<br/>on this machine"]
     A -- prompt and text --> S["ollama, openai<br/>at the endpoint you named"]
+    A -- prompt and text --> B["Built-in model<br/>on this machine"]
     A -- JSON on stdin --> X["a command of your own"]
-    C & S & X -- Markdown --> R["The answer,<br/>shown with less trust than the document"]
+    B & C & S & X -- Markdown --> R["The answer,<br/>shown with less trust than the document"]
 ```
 
 ## Three ways to show an answer
@@ -146,13 +147,13 @@ gives. Name an `agent` Arto knows and give it a `prompt`:
 | `id` | Names the lens; must be unique | — |
 | `label` | What the menus and the header call it | — |
 | `display` | `page`, `popover` or `annotate` | — |
-| `agent` | `claude`, `codex`, `ollama` or `openai` | — |
-| `model` | The model the agent uses; required for `ollama` and `openai` | the agent's own |
+| `agent` | `builtin`, `claude`, `codex`, `ollama` or `openai` | — |
+| `model` | The model the agent uses; required for `builtin`, `ollama` and `openai` | the agent's own |
 | `prompt` | What the agent is asked to do with the text; without one the agent is handed the text alone | — |
 | `program` | `claude`, `codex`: where the program is, when it is not found on its own | found on `PATH` and in the usual install directories |
 | `endpoint` | `ollama`: the server's address; `openai`: the base URL, the part before `/chat/completions` | `ollama`: `http://127.0.0.1:11434`; `openai`: `https://api.openai.com/v1` |
-| `system` | `ollama`, `openai`: the system prompt sent with every request | — |
-| `contextLength` | `ollama`: the context the model is loaded with, in tokens | sized to each request |
+| `system` | `builtin`, `ollama`, `openai`: the system prompt sent with every request | — |
+| `contextLength` | `builtin`, `ollama`: the context the model is loaded with, in tokens | Built-in: `4096`; Ollama: sized to each request |
 | `apiKeyCommand` | `ollama`, `openai`: a program and its arguments that print the API key, in place of the stored one | — |
 | `allow` | `claude`, `codex`: what the agent may do beyond reading the text it is handed — `webSearch`, `readFiles`, `shell`; see [What an agent is allowed](#what-an-agent-is-allowed) | nothing |
 | `command` | Instead of an `agent`: a program and its arguments, run as given | — |
@@ -178,6 +179,45 @@ field its agent does not read; a missing `model`; an empty or repeated
 `id`; a `shortcut` that cannot be read; a value out of bounds — is left out,
 and the others stay available. An unknown `display` or `agent` makes
 `config.json` unreadable, like any other malformed value.
+
+## Built-in models
+
+**Built-in** runs a model on this computer, without an external program, model server or API key. The model can be one Arto manages, or a local GGUF chat model selected in Preferences. Model resources are shared across lenses and windows.
+
+The existing **Translate the page** preset uses PLaMo. It offers the required model's download and translation direction before adding the lens. Downloading is explicit and can be cancelled. Deleting the downloaded model leaves saved lens answers intact. Model details and its license are linked beside the download. Other presets and ordinary lenses can also choose Built-in.
+
+A Built-in chat lens names its model and instruction in the same way as other agent lenses:
+
+```json
+{
+  "id": "local-summary",
+  "label": "Local summary",
+  "agent": "builtin",
+  "model": "/absolute/path/to/chat.gguf",
+  "prompt": "Summarize the text in a few sentences."
+}
+```
+
+`model` is required: a managed model id or an absolute `.gguf` path. Chat uses the model's embedded chat template. `system` can override the lens's default system instruction, and `contextLength` sets the context size. Built-in cannot set `command`, `program`, `endpoint`, `apiKeyCommand` or `allow`.
+
+The PLaMo preset is an ordinary Built-in lens with structured translation settings:
+
+```json
+{
+  "id": "translate",
+  "label": "Translate Japanese ⇄ English",
+  "display": "page",
+  "agent": "builtin",
+  "model": "plamo-3-translate-0.8b",
+  "translation": { "direction": "ja-en" }
+}
+```
+
+`translation.direction` is `"ja-en"` for Japanese-English translation in either direction, or `{"from": "auto" | "en" | "ja", "to": "en" | "ja"}` for a fixed destination. These settings require Built-in and PLaMo; `prompt` and chat-only settings do not apply. The preset retains Markdown structure, code, formulas and link destinations while translating prose. Syntax the translation parser cannot classify, including wiki links, Zenn containers and ambiguous CJK emphasis, is kept as written. A failed piece leaves its original block in place.
+
+Every display, stop, regeneration, original-text and saved-answer workflow remains available. Built-in chat displays a completed answer. Page translation follows the area being read and shows completed blocks while the rest is being translated. Saved answers can be restored without the model present.
+
+Built-in uses Metal on Apple Silicon and WebGPU on other systems. If the required GPU support is unavailable, it reports the failure and retains the original; it never falls back to a remote service. WebGPU can read local model files up to 2 GiB. Models are loaded for uncached work and released after inactivity; changing models or context size replaces the loaded resources.
 
 ## Agents
 

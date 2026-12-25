@@ -1,0 +1,84 @@
+diff --git a/esm/index.cjs b/esm/index.cjs
+index 53c6074f02423296c0e7b246d7f709395a7cb78a..f7021a35f12caa55ae091d9e02c1c8536e5b5ca7 100644
+--- a/esm/index.cjs
++++ b/esm/index.cjs
+@@ -4303,6 +4303,7 @@ var _Wllama = class _Wllama {
+           cont_batching: params.cont_batching,
+           n_keep: params.n_keep,
+           ctx_shift: params.ctx_shift,
++          n_ctx_checkpoints: params.n_ctx_checkpoints,
+           cache_idle_slots: params.cache_idle_slots,
+           n_cache_reuse: params.n_cache_reuse,
+           lora_paths: loraAdapters.length ? loraAdapters.map((a) => a.path) : void 0,
+diff --git a/esm/index.js b/esm/index.js
+index 9ef8fb474ac6b067c5631158964d4dcb2b751b54..b7d9c7469d324eaed147833bc6c09b8d26134fb6 100644
+--- a/esm/index.js
++++ b/esm/index.js
+@@ -4260,6 +4260,7 @@ var _Wllama = class _Wllama {
+           cont_batching: params.cont_batching,
+           n_keep: params.n_keep,
+           ctx_shift: params.ctx_shift,
++          n_ctx_checkpoints: params.n_ctx_checkpoints,
+           cache_idle_slots: params.cache_idle_slots,
+           n_cache_reuse: params.n_cache_reuse,
+           lora_paths: loraAdapters.length ? loraAdapters.map((a) => a.path) : void 0,
+diff --git a/esm/types/oai-compat.d.ts b/esm/types/oai-compat.d.ts
+index 207ceb8a240604ca5e19333ae23cf1d897f6a5d9..3918b31e15bf7a8254d71fb2b1639c56807477f3 100644
+--- a/esm/types/oai-compat.d.ts
++++ b/esm/types/oai-compat.d.ts
+@@ -197,6 +197,7 @@ export interface ChatCompletionChunk {
+ }
+ export type RawCompletionParams = {
+     prompt: string | string[];
++  cache_prompt?: boolean;
+     stream?: boolean;
+     model?: string;
+     abortSignal?: AbortSignal;
+diff --git a/esm/types/types.d.ts b/esm/types/types.d.ts
+index d774da813cf5b0305f95b8dc65fa57fcc55a7c2c..141a31df5d06e6bb9173c76abf0f11bce98a32c5 100644
+--- a/esm/types/types.d.ts
++++ b/esm/types/types.d.ts
+@@ -36,6 +36,7 @@ export interface LoadModelParams {
+     cont_batching?: boolean;
+     n_keep?: number;
+     ctx_shift?: boolean;
++    n_ctx_checkpoints?: number;
+     cache_idle_slots?: boolean;
+     n_cache_reuse?: number;
+     lora_adapters?: {
+diff --git a/src/types/oai-compat.ts b/src/types/oai-compat.ts
+index d5d43bb414488e3e3575d66f515aaa370637290a..9e9fb1468a5768beff911a662541708cc38bf6db 100644
+--- a/src/types/oai-compat.ts
++++ b/src/types/oai-compat.ts
+@@ -247,6 +247,7 @@ export interface ChatCompletionChunk {
+ 
+ export type RawCompletionParams = {
+   prompt: string | string[];
++  cache_prompt?: boolean;
+   stream?: boolean;
+   model?: string;
+   abortSignal?: AbortSignal;
+diff --git a/src/types/types.ts b/src/types/types.ts
+index 6697f64a5dc6670d6c7a1313c773c689e14e582f..49465f299f02c091d3cac264cb30911eb8a6e866 100644
+--- a/src/types/types.ts
++++ b/src/types/types.ts
+@@ -64,6 +64,7 @@ export interface LoadModelParams {
+   cont_batching?: boolean;
+   n_keep?: number;
+   ctx_shift?: boolean;
++  n_ctx_checkpoints?: number;
+   cache_idle_slots?: boolean;
+   n_cache_reuse?: number;
+   lora_adapters?: {
+diff --git a/src/wllama.ts b/src/wllama.ts
+index 339d31cae13a0df42cb1ccb62fb83201d25da642..2d28b7bab08beeb7d07026823b50c8d6a4aacdc5 100644
+--- a/src/wllama.ts
++++ b/src/wllama.ts
+@@ -830,6 +830,7 @@ export class Wllama {
+         cont_batching: params.cont_batching,
+         n_keep: params.n_keep,
+         ctx_shift: params.ctx_shift,
++        n_ctx_checkpoints: params.n_ctx_checkpoints,
+         cache_idle_slots: params.cache_idle_slots,
+         n_cache_reuse: params.n_cache_reuse,
+         lora_paths: loraAdapters.length

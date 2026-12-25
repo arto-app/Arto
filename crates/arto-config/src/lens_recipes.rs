@@ -76,7 +76,7 @@ impl LensRecipe {
     pub fn description(self) -> &'static str {
         match self {
             Self::TranslatePage => {
-                "The whole document translated either way between two languages, taking the page's places block by block from the top."
+                "Translate between Japanese and English locally with PLaMo. Download its model once; no server or API key is needed."
             }
             Self::TranslateBeside => {
                 "Each block translated either way between two languages, behind a mark in its margin, so the original stays as you read it."
@@ -148,6 +148,9 @@ impl LensRecipe {
     /// aliases, the stronger one for a whole document; `codex` knows its
     /// own. A server's models are the reader's to name.
     pub fn model(self, agent: LensAgent) -> Option<&'static str> {
+        if self == Self::TranslatePage {
+            return Some(crate::TranslationModel::Plamo.id());
+        }
         let models = agent.profile().recipe_models?;
         Some(match self {
             Self::TranslatePage => models.document,
@@ -157,6 +160,16 @@ impl LensRecipe {
 
     /// The lens `blanks` make of the recipe, called `id`.
     pub fn lens(self, id: impl Into<String>, blanks: &RecipeBlanks) -> Lens {
+        if self == Self::TranslatePage {
+            let mut lens = Lens::built_in_translation(id);
+            lens.label = "Translate Japanese ⇄ English".to_string();
+            if let Some(settings) = &mut lens.translation {
+                settings.direction =
+                    crate::TranslationDirection::Switch(crate::TranslationSwitch::JapaneseEnglish);
+            }
+            return lens;
+        }
+
         let language = blanks.language.trim();
         let language = if language.is_empty() {
             "English"
@@ -183,17 +196,7 @@ impl LensRecipe {
         // two comes out in the other throughout.
         let directions = format!("{a} into {b}, {b} into {a}, and any other language into {b}");
         let (label, prompt) = match self {
-            Self::TranslatePage => (
-                format!("Translate {a} ⇄ {b}"),
-                format!(
-                    "Translate the text between {a} and {b}, deciding by the language each \
-                     part is written in: {directions}. Keep its structure exactly — \
-                     frontmatter, headings, lists, tables, alerts, code blocks, math, links, and \
-                     the blank lines between blocks — and translate the prose only: leave code, \
-                     URLs, identifiers and frontmatter keys as they are. Write the translated \
-                     document and nothing else."
-                ),
-            ),
+            Self::TranslatePage => unreachable!("the built-in preset is handled above"),
             Self::TranslateBeside => (
                 format!("{a} ⇄ {b} beside each block"),
                 format!(
@@ -312,9 +315,19 @@ mod tests {
     }
 
     #[test]
+    fn translate_page_is_the_managed_plamo_preset() {
+        let lens = LensRecipe::TranslatePage.lens("translate", &blanks(LensAgent::Claude, "other"));
+        assert_eq!(lens.agent, Some(LensAgent::Builtin));
+        assert_eq!(lens.model.as_deref(), Some("plamo-3-translate-0.8b"));
+        assert!(lens.translation.is_some());
+        assert!(lens.prompt.is_none());
+    }
+
+    #[test]
     fn every_recipe_makes_a_lens_ready_to_offer_with_every_agent() {
         for recipe in LensRecipe::ALL {
             for (agent, model) in [
+                (LensAgent::Builtin, "/models/chat.gguf"),
                 (LensAgent::Claude, ""),
                 (LensAgent::Codex, ""),
                 (LensAgent::Ollama, "qwen3:4b-instruct"),
@@ -400,20 +413,19 @@ mod tests {
 
     #[test]
     fn a_translation_goes_both_ways_between_the_two_languages() {
-        for recipe in [LensRecipe::TranslatePage, LensRecipe::TranslateBeside] {
-            assert!(recipe.translates());
-            let lens = recipe.lens("l", &blanks(LensAgent::Claude, ""));
-            let prompt = lens.prompt.unwrap();
+        let recipe = LensRecipe::TranslateBeside;
+        assert!(recipe.translates());
+        let lens = recipe.lens("l", &blanks(LensAgent::Claude, ""));
+        let prompt = lens.prompt.unwrap();
 
-            assert!(prompt.contains("French into German"), "{prompt}");
-            assert!(prompt.contains("German into French"), "{prompt}");
-            assert!(
-                prompt.contains("any other language into German"),
-                "{prompt}"
-            );
-            assert!(!prompt.contains("Japanese"), "{prompt}");
-            assert!(lens.label.contains("French ⇄ German"), "{}", lens.label);
-        }
+        assert!(prompt.contains("French into German"), "{prompt}");
+        assert!(prompt.contains("German into French"), "{prompt}");
+        assert!(
+            prompt.contains("any other language into German"),
+            "{prompt}"
+        );
+        assert!(!prompt.contains("Japanese"), "{prompt}");
+        assert!(lens.label.contains("French ⇄ German"), "{}", lens.label);
     }
 
     #[test]
@@ -426,19 +438,22 @@ mod tests {
             },
         );
 
-        assert_eq!(lens.label, "Translate English ⇄ Japanese");
+        assert_eq!(
+            lens.translation.unwrap().direction,
+            crate::TranslationDirection::Switch(crate::TranslationSwitch::JapaneseEnglish)
+        );
     }
 
     #[test]
     fn a_model_filled_in_wins_over_the_recipes_own() {
-        let recipe = LensRecipe::TranslatePage;
+        let recipe = LensRecipe::Summarize;
 
         assert_eq!(
             recipe
                 .lens("l", &blanks(LensAgent::Claude, ""))
                 .model
                 .as_deref(),
-            Some("sonnet")
+            Some("haiku")
         );
         assert_eq!(
             recipe

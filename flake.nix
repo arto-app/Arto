@@ -114,7 +114,7 @@
               # 2. Run: nix build .#frontend-assets
               # 3. Copy the expected hash from error message
               # 4. Update hash value below
-              hash = "sha256-c2GYV0Dl+qnEjDSyc6eM2Z7mGI+aRkUc6ZvdEQdtY1E=";
+              hash = "sha256-szYH9dyZiPYxkofrTVHkhoiuKFDPh0IN1WL/RXMTMZI=";
               fetcherVersion = 3;
             };
 
@@ -170,9 +170,11 @@
             strictDeps = true;
             # Pass version to build.rs via environment variable
             ARTO_BUILD_VERSION = artoVersion;
-            nativeBuildInputs = lib.optionals isLinux [
-              pkgs.pkg-config
-            ];
+            nativeBuildInputs =
+              lib.optionals isDarwin [ pkgs.cmake ]
+              ++ lib.optionals isLinux [
+                pkgs.pkg-config
+              ];
             buildInputs =
               lib.optionals isDarwin [
                 pkgs.libiconv
@@ -233,6 +235,7 @@
                     pkgs.dioxus-cli
                   ]
                   ++ lib.optionals isDarwin [
+                    pkgs.cmake
                     pkgs.darwin.autoSignDarwinBinariesHook
                   ]
                   ++ lib.optionals isLinux [
@@ -412,6 +415,7 @@
             packages = [
               (rust.override { targets = [ "aarch64-apple-darwin" ]; })
               pkgs.cargo-zigbuild
+              pkgs.cmake # llama.cpp, which the Metal backend compiles
               pkgs.just
             ];
             MACOSX_DEPLOYMENT_TARGET = "12.0";
@@ -459,6 +463,7 @@
               pkgs.just
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
+              pkgs.cmake
               pkgs.libiconv
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [

@@ -1,0 +1,20 @@
+builtin:
+  name: Built-in
+  description: Models managed and run by Arto on this computer. No external program, server or API key is needed.
+  model_hint: Choose a managed model or an absolute GGUF path. PLaMo requires its translation preset.
+  choose_file: Choose GGUF file
+  use_translation: Use the translation preset
+  models_title: Built-in models
+  model_description: PLaMo 3 Translate 0.8B · Q4_0 · 548 MB. Shared by all lenses using this model.
+  downloading: "Downloading: %{downloaded} / %{total} MB"
+  downloaded: Downloaded. Loaded when needed and released after inactivity.
+  missing: Download this model before using it in a Built-in lens.
+  download_model: Download model (548 MB)
+  cancel_download: Cancel download
+  remove_model: Delete downloaded model
+  model_license: Model details and PLaMo Community License
+  not_downloaded: Download the model in Preferences → Lenses, then regenerate this lens.
+  host_unavailable: The local translation engine is unavailable. Regenerate the lens to continue.
+  failed: "Built-in inference failed: %{reason}"
+  invalid_output: The model did not return a complete answer. The original text is kept.
+  context_hint: 512–32768 tokens. Leave empty for 4096.

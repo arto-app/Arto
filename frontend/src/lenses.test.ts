@@ -3,6 +3,7 @@ import {
   annotate,
   annotateAll,
   beginPage,
+  pageDistances,
   collect,
   fail,
   markPending,
@@ -379,12 +380,39 @@ describe("page", () => {
     `);
 
     expect(beginPage(1).blocks).toEqual([
-      { range: "1:1-1:7", translatable: true },
-      { range: "3:1-5:3", translatable: false },
-      { range: "7:1-9:2", translatable: false },
-      { range: "11:1-11:3", translatable: false },
-      { range: null, translatable: false },
+      { range: "1:1-1:7", translatable: true, distance: 0 },
+      { range: "3:1-5:3", translatable: false, distance: 0 },
+      { range: "7:1-9:2", translatable: false, distance: 0 },
+      { range: "11:1-11:3", translatable: false, distance: 0 },
+      { range: null, translatable: false, distance: 0 },
     ]);
+  });
+
+  test("page blocks report distance from the visible viewport", () => {
+    page(
+      `<p data-source-range="1:1-1:5">Above</p><p data-source-range="3:1-3:5">Here</p><p data-source-range="5:1-5:5">Below</p>`,
+    );
+    const blocks = Array.from(document.querySelectorAll(".markdown-body > p"));
+    [-200, 100, window.innerHeight + 100].forEach((top, index) => {
+      blocks[index].getBoundingClientRect = () => ({ top, bottom: top + 40 }) as DOMRect;
+    });
+    const offered = beginPage(1).blocks;
+    expect(offered[1].distance).toBe(0);
+    expect(offered[0].distance).toBe(160);
+    expect(offered[2].distance).toBe(100);
+  });
+
+  test("pending page blocks follow the viewport after scrolling", () => {
+    page(`<p data-source-range="1:1-1:5">First</p><p data-source-range="3:1-3:5">Second</p>`);
+    const [first, second] = Array.from(document.querySelectorAll(".markdown-body > p"));
+    let top = 100;
+    first.getBoundingClientRect = () => ({ top, bottom: top + 40 }) as DOMRect;
+    second.getBoundingClientRect = () => ({ top: top + 500, bottom: top + 540 }) as DOMRect;
+    beginPage(1);
+    expect(pageDistances(1)[0]).toBe(0);
+    top = -600;
+    expect(pageDistances(1)[0]).toBe(560);
+    expect(pageDistances(2)).toEqual([]);
   });
 
   test("a block answered on its own takes its own place", () => {

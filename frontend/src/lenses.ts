@@ -367,6 +367,8 @@ interface PageState {
 
 /** One of the document's top-level blocks, as a page lens sees it. */
 export interface PageBlock {
+  /** Pixel distance from the viewport; visible blocks come first for local inference. */
+  distance: number;
   range: string | null;
   /** Whether it is prose to hand over, rather than code, a diagram or a formula. */
   translatable: boolean;
@@ -468,10 +470,25 @@ export function beginPage(token: number): {
     generation: Number.isFinite(generation) ? generation : null,
     total: places.filter((place) => place !== null).length,
     blocks: original.map((el) => ({
+      distance: viewportDistance(el),
       range: el.getAttribute("data-source-range"),
       translatable: isTranslatable(el),
     })),
   };
+}
+
+function viewportDistance(el: Element): number {
+  const { top, bottom } = el.getBoundingClientRect();
+  return Math.max(0, -bottom, top - window.innerHeight);
+}
+
+/** Current positions of pending blocks, so scrolling can reprioritize local inference. */
+export function pageDistances(token: number): number[] {
+  const page = pageState;
+  if (!page || page.token !== token || !ownsPage(page)) return [];
+  return page.original.map((el) =>
+    el.isConnected ? viewportDistance(el) : Number.MAX_SAFE_INTEGER,
+  );
 }
 
 /**

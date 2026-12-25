@@ -1,0 +1,20 @@
+builtin:
+  name: 内蔵モデル
+  description: Arto がこのコンピューターでモデルを管理・実行します。外部プログラム、サーバー、API キーは不要です。
+  model_hint: 管理対象モデルを選ぶか、GGUF ファイルを指定します。PLaMo は翻訳プリセットで使います。
+  choose_file: GGUF ファイルを選択
+  use_translation: 翻訳プリセットを使う
+  models_title: 内蔵モデル
+  model_description: PLaMo 3 Translate 0.8B · Q4_0 · 548 MB。このモデルを使うすべての Lens で共有します。
+  downloading: "ダウンロード中: %{downloaded} / %{total} MB"
+  downloaded: ダウンロード済み。必要なときに読み込み、使わなくなるとメモリを解放します。
+  missing: このモデルを内蔵モデルの Lens で使う前にダウンロードしてください。
+  download_model: モデルをダウンロード（548 MB）
+  cancel_download: ダウンロードを中止
+  remove_model: ダウンロードしたモデルを削除
+  model_license: モデルの詳細と PLaMo Community License
+  not_downloaded: 設定 → Lens でローカルモデルをダウンロードしてから、この Lens を再生成してください。
+  host_unavailable: 内蔵モデルを利用できません。Lens を再生成すると続行できます。
+  failed: "内蔵モデルの実行に失敗しました: %{reason}"
+  invalid_output: 完全な回答が得られませんでした。原文をそのまま表示します。
+  context_hint: 512〜32768 トークン。空欄の場合は 4096 です。

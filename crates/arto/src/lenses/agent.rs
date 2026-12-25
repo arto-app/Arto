@@ -101,15 +101,17 @@ pub(crate) trait ServerAgent: Reader {
 /// The adapter for one agent.
 #[derive(Clone, Copy)]
 pub(crate) enum Adapter {
+    Builtin,
     Program(&'static dyn ProgramAgent),
     Server(&'static dyn ServerAgent),
 }
 
 impl Adapter {
-    fn reader(self) -> &'static dyn Reader {
+    fn reader(self) -> Option<&'static dyn Reader> {
         match self {
-            Self::Program(agent) => agent,
-            Self::Server(agent) => agent,
+            Self::Program(agent) => Some(agent),
+            Self::Server(agent) => Some(agent),
+            Self::Builtin => None,
         }
     }
 }
@@ -117,6 +119,7 @@ impl Adapter {
 /// The adapter for `agent`.
 pub(crate) fn adapter(agent: LensAgent) -> Adapter {
     match agent {
+        LensAgent::Builtin => Adapter::Builtin,
         LensAgent::Claude => Adapter::Program(&claude::Claude),
         LensAgent::Codex => Adapter::Program(&codex::Codex),
         LensAgent::Ollama => Adapter::Server(&ollama::Ollama),
@@ -125,7 +128,7 @@ pub(crate) fn adapter(agent: LensAgent) -> Adapter {
 }
 
 /// What reads `agent`'s answer and the models it offers.
-pub(crate) fn reader(agent: LensAgent) -> &'static dyn Reader {
+pub(crate) fn reader(agent: LensAgent) -> Option<&'static dyn Reader> {
     adapter(agent).reader()
 }
 
@@ -181,7 +184,9 @@ impl Server {
     pub(crate) fn body(&self, message: &str) -> String {
         match adapter(self.agent) {
             Adapter::Server(agent) => agent.body(self, message).to_string(),
-            Adapter::Program(_) => unreachable!("{:?} is not a server", self.agent),
+            Adapter::Program(_) | Adapter::Builtin => {
+                unreachable!("{:?} is not a server", self.agent)
+            }
         }
     }
 }
@@ -196,6 +201,13 @@ pub(crate) enum Transport {
     AppServer { argv: Vec<String> },
     /// A server, asked over HTTP.
     Server(Server),
+    /// Arto-managed inference, independent of its platform-specific GPU backend.
+    Builtin {
+        model: String,
+        system: Option<String>,
+        context: Option<u32>,
+        translation: Option<arto_config::Translation>,
+    },
 }
 
 /// How a request is handed to what a lens runs.
@@ -229,7 +241,10 @@ pub(crate) fn invocation(lens: &Lens) -> Invocation {
         .prompt
         .clone()
         .filter(|prompt| !prompt.trim().is_empty());
-    let Some(agent) = lens.agent else {
+    let Some(agent) = lens
+        .agent
+        .or_else(|| lens.translation.as_ref().map(|_| LensAgent::Builtin))
+    else {
         return Invocation {
             agent: None,
             transport: Transport::Process {
@@ -239,8 +254,29 @@ pub(crate) fn invocation(lens: &Lens) -> Invocation {
             path: search_path(None),
         };
     };
-    let model = lens.model.as_deref().filter(|model| !model.is_empty());
+    let model = lens
+        .model
+        .as_deref()
+        .filter(|model| !model.is_empty())
+        .or_else(|| {
+            lens.translation
+                .as_ref()
+                .map(|settings| settings.model.id())
+        });
     let (transport, path) = match (agent.profile().reach, adapter(agent)) {
+        (AgentReach::Builtin, Adapter::Builtin) => (
+            Transport::Builtin {
+                model: model.unwrap_or_default().to_string(),
+                system: Some(
+                    lens.system
+                        .clone()
+                        .unwrap_or_else(|| SYSTEM_PROMPT.to_string()),
+                ),
+                context: lens.context_length,
+                translation: lens.translation.clone(),
+            },
+            None,
+        ),
         (AgentReach::Program { name }, Adapter::Program(program_agent)) => {
             let program = lens
                 .program
@@ -427,7 +463,7 @@ impl Decoder {
     /// when it is `None`.
     pub(crate) fn new(agent: Option<LensAgent>) -> Self {
         Self {
-            reader: agent.map(reader),
+            reader: agent.and_then(reader),
             consumed: 0,
             answer: Answer::default(),
         }
@@ -479,6 +515,7 @@ pub(crate) mod testing {
 
     pub(crate) fn lens(agent: Option<LensAgent>, model: Option<&str>) -> Lens {
         Lens {
+            translation: None,
             id: "t".to_string(),
             label: "T".to_string(),
             display: LensDisplay::Page,

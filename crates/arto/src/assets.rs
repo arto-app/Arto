@@ -36,6 +36,7 @@ use dioxus::desktop::wry::http::{Request, Response};
 use dioxus::desktop::wry::{RequestAsyncResponder, WebViewId};
 use dioxus::desktop::Config;
 use std::borrow::Cow;
+use std::io::Read;
 
 /// The scheme the app answers on.
 ///
@@ -84,6 +85,11 @@ pub fn with_asset_protocol(config: Config) -> Config {
                 return;
             }
 
+            if let Some(key) = path.strip_prefix("/builtin/model/") {
+                let selected = crate::builtin::models::exposed(key);
+                std::thread::spawn(move || responder.respond(respond_with_model(selected)));
+                return;
+            }
             responder.respond(respond(&path));
         },
     )
@@ -250,6 +256,51 @@ fn data_url(mime: &str, bytes: &[u8]) -> String {
         "data:{mime};base64,{}",
         base64::engine::general_purpose::STANDARD.encode(bytes)
     )
+}
+
+fn respond_with_model(path: Option<std::path::PathBuf>) -> Response<Cow<'static, [u8]>> {
+    let Some(bytes) = path.and_then(|path| {
+        if path.metadata().ok()?.len() > crate::builtin::models::MAX_WEBGPU_MODEL_BYTES {
+            return None;
+        }
+        read_bounded(&path, crate::builtin::models::MAX_WEBGPU_MODEL_BYTES)
+    }) else {
+        return not_found();
+    };
+    Response::builder()
+        .status(200)
+        .header("Content-Type", "application/octet-stream")
+        .header("Access-Control-Allow-Origin", "*")
+        .header("Cache-Control", "no-store")
+        .body(Cow::Owned(bytes))
+        .expect("valid model response")
+}
+
+fn read_bounded(path: &std::path::Path, max_size: u64) -> Option<Vec<u8>> {
+    let file = std::fs::File::open(path)
+        .inspect_err(|error| tracing::debug!(?path, %error, "Model could not be opened"))
+        .ok()?;
+
+    let mut bytes = Vec::new();
+    file.take(max_size + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > max_size {
+        tracing::debug!(?path, limit = max_size, "Model is over the size limit");
+        return None;
+    }
+    Some(bytes)
+}
+
+#[cfg(any(not(all(target_os = "macos", target_arch = "aarch64")), test))]
+pub(crate) fn builtin_model_url(key: &str) -> String {
+    format!("{ORIGIN}/builtin/model/{key}")
+}
+#[cfg(any(not(all(target_os = "macos", target_arch = "aarch64")), test))]
+pub(crate) fn translation_compat_wasm_url() -> String {
+    url(frontend::TRANSLATION_COMPAT_WASM)
+}
+#[cfg(any(not(all(target_os = "macos", target_arch = "aarch64")), test))]
+pub(crate) fn translation_wasm_url() -> String {
+    url(frontend::TRANSLATION_WASM)
 }
 
 #[cfg(test)]

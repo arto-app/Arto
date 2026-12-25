@@ -120,6 +120,9 @@ pub struct Lens {
     /// one, `command` is run instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<LensAgent>,
+    /// Translation performed locally with a model downloaded and managed by Arto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<crate::Translation>,
     /// The model the agent uses; its own default when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -190,6 +193,8 @@ pub struct Lens {
 pub enum LensError {
     #[error("a lens has an empty id")]
     EmptyId,
+    #[error("lens {0:?} configures both built-in translation and an external runner")]
+    TranslationAndRunner(String),
     #[error("lens {0:?} is defined more than once")]
     DuplicateId(String),
     #[error("lens {0:?} has neither an agent nor a command to run")]
@@ -310,6 +315,7 @@ impl Lens {
     /// for from the header — usable as it is, and a start to edit from.
     pub fn new(id: impl Into<String>) -> Self {
         Self {
+            translation: None,
             id: id.into(),
             label: "New lens".to_string(),
             display: LensDisplay::Popover,
@@ -332,11 +338,37 @@ impl Lens {
         }
     }
 
+    /// A page translation using the model Arto manages.
+    pub fn built_in_translation(id: impl Into<String>) -> Self {
+        let mut lens = Self::new(id);
+        lens.label = "Translate to Japanese".to_string();
+        lens.display = LensDisplay::Page;
+        lens.set_translation(crate::Translation::default());
+        lens
+    }
+
+    /// Choose a managed translator, clearing settings it cannot use.
+    pub fn set_translation(&mut self, translation: crate::Translation) {
+        self.set_agent(Some(LensAgent::Builtin));
+        self.model = Some(translation.model.id().to_string());
+        self.prompt = None;
+        self.system = None;
+        self.context_length = None;
+        self.command.clear();
+        self.allow.clear();
+        self.translation = Some(translation);
+        self.context = 0;
+        self.concurrency = 1;
+    }
+
     /// Run `agent`, or the `command` when it is `None`, dropping what only
     /// the one it ran before read — so switching does not leave the lens
     /// with a setting its new runner would refuse it over.
     pub fn set_agent(&mut self, agent: Option<LensAgent>) {
         let changed = self.agent != agent;
+        if changed || agent != Some(LensAgent::Builtin) {
+            self.translation = None;
+        }
         self.agent = agent;
         let server = agent.is_some_and(LensAgent::is_server);
         if agent.is_some() {
@@ -349,16 +381,25 @@ impl Lens {
         if server || agent.is_none() || changed {
             self.program = None;
         }
-        if !server {
+        if !server && agent != Some(LensAgent::Builtin) {
             self.system = None;
             self.endpoint = None;
             self.api_key_command.clear();
         }
-        if !agent
-            .and_then(LensAgent::server)
-            .is_some_and(|server| server.context_length)
+        if agent != Some(LensAgent::Builtin)
+            && !agent
+                .and_then(LensAgent::server)
+                .is_some_and(|server| server.context_length)
         {
             self.context_length = None;
+        }
+        if agent == Some(LensAgent::Builtin) {
+            self.program = None;
+            self.endpoint = None;
+            self.api_key_command.clear();
+            if changed {
+                self.model = None;
+            }
         }
         // What was allowed one agent is not carried to another: an agent's
         // tools reach differently, and the reader allowed the one they saw.
@@ -399,6 +440,47 @@ impl Lens {
 /// What is wrong with how `lens` says to run its command, if anything.
 fn runner_error(lens: &Lens) -> Option<LensError> {
     let id = || lens.id.clone();
+    if lens.translation.is_some() {
+        let external = lens.agent.is_some_and(|agent| agent != LensAgent::Builtin)
+            || !lens.command.is_empty()
+            || lens
+                .model
+                .as_deref()
+                .is_some_and(|model| model != crate::TranslationModel::Plamo.id())
+            || lens.prompt.is_some()
+            || lens.system.is_some()
+            || lens.endpoint.is_some()
+            || lens.program.is_some()
+            || lens.context_length.is_some()
+            || !lens.api_key_command.is_empty()
+            || !lens.allow.is_empty();
+        return external.then(|| LensError::TranslationAndRunner(id()));
+    }
+    if lens.agent == Some(LensAgent::Builtin) {
+        if !lens.command.is_empty() {
+            return Some(LensError::AgentAndCommand(id()));
+        }
+        if lens
+            .model
+            .as_deref()
+            .is_none_or(|model| model.trim().is_empty())
+        {
+            return Some(LensError::MissingModel(id()));
+        }
+        for (field, set) in [
+            ("program", lens.program.is_some()),
+            ("endpoint", lens.endpoint.is_some()),
+            ("apiKeyCommand", !lens.api_key_command.is_empty()),
+        ] {
+            if set {
+                return Some(LensError::NotForAgent(id(), field));
+            }
+        }
+        if let Some(capability) = lens.allow.first() {
+            return Some(LensError::NotAllowed(id(), *capability, "Built-in"));
+        }
+        return None;
+    }
     let has_command = lens
         .command
         .first()
@@ -439,12 +521,29 @@ fn runner_error(lens: &Lens) -> Option<LensError> {
     }
 }
 
+/// Normalize the translation-only preview shape at the configuration boundary.
+pub(crate) fn deserialize_lenses<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<Lens>, D::Error> {
+    let mut lenses = Vec::<Lens>::deserialize(deserializer)?;
+    for lens in &mut lenses {
+        if let Some(settings) = &lens.translation {
+            if lens.agent.is_none() && lens.model.is_none() && lens.command.is_empty() {
+                lens.agent = Some(LensAgent::Builtin);
+                lens.model = Some(settings.model.id().to_string());
+            }
+        }
+    }
+    Ok(lenses)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn lens(id: &str, command: &[&str]) -> Lens {
         Lens {
+            translation: None,
             id: id.to_string(),
             label: id.to_string(),
             display: LensDisplay::Page,
@@ -474,6 +573,32 @@ mod tests {
             prompt: prompt.map(str::to_string),
             ..lens(id, &[])
         }
+    }
+
+    #[test]
+    fn built_in_translation_is_a_builtin_lens_with_a_model_and_direction() {
+        let lens = Lens::built_in_translation("translate");
+        assert_eq!(lens.agent, Some(LensAgent::Builtin));
+        assert_eq!(lens.model.as_deref(), Some("plamo-3-translate-0.8b"));
+        assert!(lens.translation.is_some());
+        assert!(lens_problems(&[lens])
+            .into_iter()
+            .all(|problem| problem.is_none()));
+    }
+
+    #[test]
+    fn builtin_accepts_chat_settings_but_never_external_credentials_or_programs() {
+        let mut lens = Lens::new("summary");
+        lens.set_agent(Some(LensAgent::Builtin));
+        lens.model = Some("/models/chat.gguf".to_string());
+        lens.system = Some("Summarize Markdown".to_string());
+        lens.context_length = Some(4096);
+        assert_eq!(runner_error(&lens), None);
+        lens.endpoint = Some("https://example.com".to_string());
+        assert!(matches!(
+            runner_error(&lens),
+            Some(LensError::NotForAgent(_, "endpoint"))
+        ));
     }
 
     #[test]
@@ -900,5 +1025,35 @@ mod tests {
         lens.set_display(LensDisplay::Annotate);
 
         assert_eq!(lens.unit, LensUnit::Document);
+    }
+}
+
+#[cfg(test)]
+mod translation_tests {
+    use super::*;
+
+    #[test]
+    fn a_built_in_translation_needs_no_agent_or_command() {
+        let lens: Lens = serde_json::from_str(
+            r#"{
+            "id":"local-ja", "label":"Japanese", "display":"page",
+            "translation":{"model":"plamo-3-translate-0.8b","direction":{"from":"auto","to":"ja"}}
+        }"#,
+        )
+        .unwrap();
+        assert!(lens.translation.is_some());
+        assert!(usable_lenses(&[lens]).1.is_empty());
+    }
+
+    #[test]
+    fn translation_cannot_also_run_an_external_agent() {
+        let lens: Lens = serde_json::from_str(
+            r#"{
+            "id":"local-ja", "label":"Japanese", "display":"page", "agent":"claude",
+            "translation":{"model":"plamo-3-translate-0.8b","direction":{"from":"auto","to":"ja"}}
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(usable_lenses(&[lens]).1.len(), 1);
     }
 }

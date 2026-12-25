@@ -7,9 +7,11 @@ use crate::config::{
 use dioxus::prelude::*;
 use rust_i18n::t;
 
+mod builtin_fields;
 mod fields;
 mod lens_card;
 mod recipe_picker;
+mod translation_fields;
 
 use lens_card::LensCard;
 use recipe_picker::RecipePicker;
@@ -85,6 +87,7 @@ pub fn LensesTab(config: Signal<Config>) -> Element {
                     span { {t!("preferences.lenses.blank").to_string()} }
                 }
             }
+
 
             h3 { class: "preference-section-title", {t!("preferences.lenses.recipes.title").to_string()} }
             p {
@@ -179,6 +182,7 @@ fn prompt_hint(display: LensDisplay) -> String {
 /// program of the reader's own is.
 fn agent_name(agent: Option<LensAgent>) -> String {
     match agent {
+        Some(LensAgent::Builtin) => t!("builtin.name").into_owned(),
         Some(agent) => agent.profile().name.to_string(),
         None => t!("preferences.lenses.agents.command.name").into_owned(),
     }
@@ -187,6 +191,7 @@ fn agent_name(agent: Option<LensAgent>) -> String {
 /// What choosing `agent` means, for someone setting a lens up from a recipe.
 fn agent_introduction(agent: LensAgent) -> String {
     let introduction = match agent {
+        LensAgent::Builtin => t!("builtin.description"),
         LensAgent::Claude => t!("preferences.lenses.agents.claude.introduction"),
         LensAgent::Codex => t!("preferences.lenses.agents.codex.introduction"),
         LensAgent::Ollama => t!("preferences.lenses.agents.ollama.introduction"),
@@ -199,6 +204,7 @@ fn agent_introduction(agent: LensAgent) -> String {
 /// the reader's own when there is none.
 fn agent_description(agent: Option<LensAgent>) -> String {
     let description = match agent {
+        Some(LensAgent::Builtin) => t!("builtin.description"),
         Some(LensAgent::Claude) => t!("preferences.lenses.agents.claude.description"),
         Some(LensAgent::Codex) => t!("preferences.lenses.agents.codex.description"),
         Some(LensAgent::Ollama) => t!("preferences.lenses.agents.ollama.description"),
@@ -213,7 +219,7 @@ fn endpoint_hint(agent: LensAgent) -> String {
     let hint = match agent {
         LensAgent::Ollama => t!("preferences.lenses.agents.ollama.endpoint_hint"),
         LensAgent::Openai => t!("preferences.lenses.agents.openai.endpoint_hint"),
-        LensAgent::Claude | LensAgent::Codex => return String::new(),
+        LensAgent::Builtin | LensAgent::Claude | LensAgent::Codex => return String::new(),
     };
     hint.into_owned()
 }
@@ -242,6 +248,9 @@ fn capability_text(capability: LensCapability) -> (String, String) {
 fn problem_text(problem: &LensError) -> String {
     let id = |id: &String| format!("{id:?}");
     let text = match problem {
+        LensError::TranslationAndRunner(lens) => {
+            t!("translation.conflicting_runner", id = id(lens))
+        }
         LensError::EmptyId => t!("preferences.lenses.problems.empty_id"),
         LensError::DuplicateId(lens) => {
             t!("preferences.lenses.problems.duplicate_id", id = id(lens))
