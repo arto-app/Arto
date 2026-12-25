@@ -3,8 +3,8 @@
 use super::DocumentContent;
 use crate::scroll_anchor::ScrollAnchor;
 use crate::state::AppState;
+use arto_types::Location;
 use dioxus::prelude::*;
-use std::path::PathBuf;
 
 impl AppState {
     /// Save current scroll position and go back in history.
@@ -40,7 +40,7 @@ impl AppState {
             .write()
             .history
             .go_back()
-            .map(|entry| (entry.path.clone(), entry.scroll_anchor));
+            .map(|entry| (entry.location.clone(), entry.scroll_anchor));
         self.restore(target, "back")
     }
 
@@ -54,7 +54,7 @@ impl AppState {
             .write()
             .history
             .go_forward()
-            .map(|entry| (entry.path.clone(), entry.scroll_anchor));
+            .map(|entry| (entry.location.clone(), entry.scroll_anchor));
         self.restore(target, "forward")
     }
 
@@ -62,13 +62,13 @@ impl AppState {
     ///
     /// The pending anchor is set before the content changes, so the viewer
     /// already knows where to land by the time it loads the file.
-    fn restore(&mut self, target: Option<(PathBuf, ScrollAnchor)>, direction: &str) -> bool {
-        let Some((path, scroll)) = target else {
+    fn restore(&mut self, target: Option<(Location, ScrollAnchor)>, direction: &str) -> bool {
+        let Some((location, scroll)) = target else {
             return false;
         };
-        tracing::debug!(?path, ?scroll, direction, "Restoring a history entry");
+        tracing::debug!(%location, ?scroll, direction, "Restoring a history entry");
         self.pending_scroll_anchor.set(Some(scroll));
-        self.document.write().content = DocumentContent::File(path);
+        self.document.write().content = DocumentContent::File(location);
         true
     }
 
@@ -77,9 +77,9 @@ impl AppState {
     /// Call this before navigating away to preserve scroll position for back/forward.
     pub fn save_current_scroll_anchor(&mut self, scroll: ScrollAnchor) {
         self.update_document(|document| {
-            let current_path = document.history.current_path().map(|p| p.to_path_buf());
+            let current_location = document.history.current_location().cloned();
             tracing::debug!(
-                ?current_path,
+                ?current_location,
                 ?scroll,
                 "Saving scroll position to history entry"
             );

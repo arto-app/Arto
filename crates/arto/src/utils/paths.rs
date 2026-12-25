@@ -12,6 +12,7 @@
 //! - **Filed under**: [`storage_key`]. The file a document's path leads to,
 //!   so a record kept about it is found again however it is reached.
 
+use arto_types::Location;
 use std::path::{Path, PathBuf};
 
 /// The folder a document sits in, shortened to its home-relative form.
@@ -79,6 +80,14 @@ pub fn true_spelling(path: &Path) -> std::path::PathBuf {
     path.to_path_buf()
 }
 
+/// A document's location as its own source spells it: a file's
+/// [`true_spelling`].
+pub fn true_location(location: &Location) -> Location {
+    match location {
+        Location::Local(path) => Location::Local(true_spelling(path)),
+    }
+}
+
 /// One spelling per directory, so containment and equality can be trusted.
 ///
 /// For comparison only — never for storage. The lowercasing below would put
@@ -129,11 +138,13 @@ fn lexically_normal(path: &Path) -> PathBuf {
 ///
 /// Unlike [`canonical_key`] the case is kept, because the key is written into
 /// the record and read back as a path.
-pub fn storage_key(document: &Path) -> String {
-    let real = document
-        .canonicalize()
-        .unwrap_or_else(|_| document.to_path_buf());
-    true_spelling(&real).to_string_lossy().into_owned()
+pub fn storage_key(document: &Location) -> String {
+    match document {
+        Location::Local(path) => {
+            let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+            true_spelling(&real).to_string_lossy().into_owned()
+        }
+    }
 }
 
 /// A document as the lists name it: the folder it sits in, then its own name.
@@ -141,7 +152,8 @@ pub fn storage_key(document: &Path) -> String {
 /// `samples/README.md`. A bare file name cannot tell three README.md apart and
 /// a whole path does not fit a column, so every list that offers documents
 /// says exactly this much and keeps the path for the row's title.
-pub fn short_name(path: &Path) -> String {
+pub fn short_name(document: &Location) -> String {
+    let Location::Local(path) = document;
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -158,7 +170,8 @@ pub fn short_name(path: &Path) -> String {
 /// The folder is there to tell two documents of one name apart, and that is
 /// all it is there for, so a list draws it a step quieter than the name it
 /// qualifies. Splitting is this function's job rather than each list's.
-pub fn split_name(path: &Path) -> (String, String) {
+pub fn split_name(document: &Location) -> (String, String) {
+    let Location::Local(path) = document;
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -245,7 +258,7 @@ mod tests {
         std::os::unix::fs::symlink(root.join("notes.md"), root.join("link.md")).unwrap();
 
         assert_eq!(
-            storage_key(&root.join("link.md")),
+            storage_key(&Location::from(root.join("link.md"))),
             root.join("notes.md").to_string_lossy()
         );
     }
@@ -258,14 +271,17 @@ mod tests {
         std::fs::write(root.join("Notes.md"), "").unwrap();
 
         assert_eq!(
-            storage_key(&root.join("notes.md")),
+            storage_key(&Location::from(root.join("notes.md"))),
             root.join("Notes.md").to_string_lossy()
         );
     }
 
     #[test]
     fn storage_key_of_a_missing_file_is_its_path() {
-        assert_eq!(storage_key(&p("/nowhere/at/all.md")), "/nowhere/at/all.md");
+        assert_eq!(
+            storage_key(&Location::from(p("/nowhere/at/all.md"))),
+            "/nowhere/at/all.md"
+        );
     }
 
     #[test]
@@ -291,7 +307,7 @@ mod tests {
     #[test]
     fn a_document_is_named_by_its_folder_and_itself() {
         assert_eq!(
-            short_name(&PathBuf::from("/a/b/samples/README.md")),
+            short_name(&Location::from(p("/a/b/samples/README.md"))),
             "samples/README.md".to_string()
         );
     }
@@ -299,18 +315,18 @@ mod tests {
     #[test]
     fn a_document_with_no_folder_is_named_by_itself() {
         assert_eq!(
-            short_name(&PathBuf::from("/README.md")),
+            short_name(&Location::from(p("/README.md"))),
             "README.md".to_string()
         );
     }
 
     #[test]
     fn the_two_halves_join_back_into_the_name() {
-        let path = PathBuf::from("/a/samples/README.md");
-        let (folder, name) = split_name(&path);
+        let document = Location::from(p("/a/samples/README.md"));
+        let (folder, name) = split_name(&document);
         assert_eq!(folder, "samples/".to_string());
         assert_eq!(name, "README.md".to_string());
-        assert_eq!(format!("{folder}{name}"), short_name(&path));
+        assert_eq!(format!("{folder}{name}"), short_name(&document));
     }
 
     #[test]

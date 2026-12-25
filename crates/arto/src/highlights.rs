@@ -19,13 +19,14 @@ use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::LazyLock;
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::utils::data_store::{record_file_name, write_atomically};
 use crate::utils::paths::storage_key;
+use arto_types::Location;
 
 pub use crate::highlight_color::HighlightColor;
 
@@ -148,7 +149,7 @@ impl Store {
 
     /// The highlights kept on `document`, empty when there are none or the
     /// record cannot be read.
-    pub fn load(&self, document: &Path) -> Vec<Highlight> {
+    pub fn load(&self, document: &Location) -> Vec<Highlight> {
         fs::read(self.record_path(document))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Record>(&bytes).ok())
@@ -160,7 +161,7 @@ impl Store {
     /// Keep `highlights` as those on `document`. With none left the record
     /// goes, rather than staying as an empty file for every document ever
     /// marked once.
-    pub fn save(&self, document: &Path, highlights: &[Highlight]) -> io::Result<()> {
+    pub fn save(&self, document: &Location, highlights: &[Highlight]) -> io::Result<()> {
         let path = self.record_path(document);
         if highlights.is_empty() {
             return match fs::remove_file(&path) {
@@ -180,7 +181,7 @@ impl Store {
     /// says it changed anything. Returns what it said.
     pub fn change(
         &self,
-        document: &Path,
+        document: &Location,
         change: impl FnOnce(&mut Vec<Highlight>) -> bool,
     ) -> io::Result<bool> {
         let _guard = self.lock.lock();
@@ -192,14 +193,14 @@ impl Store {
         Ok(true)
     }
 
-    fn record_path(&self, document: &Path) -> PathBuf {
+    fn record_path(&self, document: &Location) -> PathBuf {
         self.root
             .join(record_file_name(&[&storage_key(document)], "json"))
     }
 }
 
-/// Whether two paths name the same document's highlights.
-pub fn same_document(a: &Path, b: &Path) -> bool {
+/// Whether two locations name the same document's highlights.
+pub fn same_document(a: &Location, b: &Location) -> bool {
     a == b || storage_key(a) == storage_key(b)
 }
 
@@ -257,7 +258,7 @@ static STORE: LazyLock<Option<Store>> = LazyLock::new(|| {
 /// Broadcast when a document's highlights change, with the document.
 ///
 /// Every window showing that document draws them again; the others ignore it.
-pub static HIGHLIGHTS_CHANGED: LazyLock<broadcast::Sender<PathBuf>> =
+pub static HIGHLIGHTS_CHANGED: LazyLock<broadcast::Sender<Location>> =
     LazyLock::new(|| broadcast::channel(16).0);
 
 /// The colour the reader chose last, which is what a highlight made from the
@@ -269,7 +270,7 @@ pub fn last_color() -> HighlightColor {
 }
 
 /// The highlights kept on `document`.
-pub fn load(document: &Path) -> Vec<Highlight> {
+pub fn load(document: &Location) -> Vec<Highlight> {
     STORE
         .as_ref()
         .map(|store| store.load(document))
@@ -280,7 +281,7 @@ pub fn load(document: &Path) -> Vec<Highlight> {
 /// when `announce` is set and something changed. Returns whether `f`
 /// changed anything, or nothing when the highlights could not be kept.
 fn change(
-    document: &Path,
+    document: &Location,
     announce: bool,
     f: impl FnOnce(&mut Vec<Highlight>) -> bool,
 ) -> Option<bool> {
@@ -288,12 +289,12 @@ fn change(
     match store.change(document, f) {
         Ok(changed) => {
             if changed && announce {
-                HIGHLIGHTS_CHANGED.send(document.to_path_buf()).ok();
+                HIGHLIGHTS_CHANGED.send(document.clone()).ok();
             }
             Some(changed)
         }
         Err(error) => {
-            tracing::warn!(%error, document = %document.display(), "highlights were not kept");
+            tracing::warn!(%error, %document, "highlights were not kept");
             None
         }
     }
@@ -302,7 +303,7 @@ fn change(
 /// Highlight what `anchor` names in `color`, which becomes the colour a
 /// highlight is drawn in from now on. Returns the new highlight's id, or
 /// nothing when it could not be kept.
-pub fn add(document: &Path, anchor: TextAnchor, color: HighlightColor) -> Option<HighlightId> {
+pub fn add(document: &Location, anchor: TextAnchor, color: HighlightColor) -> Option<HighlightId> {
     *LAST_COLOR.write() = color;
     let highlight = Highlight::new(anchor, color);
     let id = highlight.id.clone();
@@ -314,12 +315,12 @@ pub fn add(document: &Path, anchor: TextAnchor, color: HighlightColor) -> Option
 }
 
 /// Take away the highlights `ids` names.
-pub fn remove_highlights(document: &Path, ids: &[HighlightId]) {
+pub fn remove_highlights(document: &Location, ids: &[HighlightId]) {
     change(document, true, |highlights| remove(highlights, ids));
 }
 
 /// Draw the highlight `id` in `color`.
-pub fn recolor(document: &Path, id: &HighlightId, color: HighlightColor) {
+pub fn recolor(document: &Location, id: &HighlightId, color: HighlightColor) {
     *LAST_COLOR.write() = color;
     change(document, true, |highlights| {
         set_color(highlights, id, color)
@@ -329,7 +330,7 @@ pub fn recolor(document: &Path, id: &HighlightId, color: HighlightColor) {
 /// Write `note` on the highlight `id` (see [`set_note`]). Returns whether the
 /// highlight is there to carry it: one taken away meanwhile, in another
 /// window, leaves the note with nowhere to go.
-pub fn annotate(document: &Path, id: &HighlightId, note: &str) -> bool {
+pub fn annotate(document: &Location, id: &HighlightId, note: &str) -> bool {
     let mut present = false;
     let kept = change(document, true, |highlights| {
         present = highlights.iter().any(|highlight| highlight.id == *id);
@@ -343,7 +344,7 @@ pub fn annotate(document: &Path, id: &HighlightId, note: &str) -> bool {
 ///
 /// Not announced: it is what the page just said, and every window showing
 /// the document finds the same places for itself.
-pub fn rebase_all(document: &Path, moves: &[(HighlightId, u32, u32)]) {
+pub fn rebase_all(document: &Location, moves: &[(HighlightId, u32, u32)]) {
     change(document, false, |highlights| {
         moves.iter().fold(false, |moved, (id, start, line)| {
             rebase(highlights, id, *start, *line) || moved
@@ -462,20 +463,22 @@ mod tests {
     #[test]
     fn highlights_kept_are_there_when_the_document_is_opened_again() {
         let dir = tempfile::tempdir().unwrap();
-        let doc = dir.path().join("a.md");
+        let doc = Location::from(dir.path().join("a.md"));
         let highlight = Highlight::new(anchor("words", 10, 3), HighlightColor::Pink);
         store(&dir)
             .save(&doc, std::slice::from_ref(&highlight))
             .unwrap();
 
         assert_eq!(store(&dir).load(&doc), vec![highlight]);
-        assert!(store(&dir).load(&dir.path().join("b.md")).is_empty());
+        assert!(store(&dir)
+            .load(&Location::from(dir.path().join("b.md")))
+            .is_empty());
     }
 
     #[test]
     fn a_record_says_which_document_it_is_for() {
         let dir = tempfile::tempdir().unwrap();
-        let doc = dir.path().join("a.md");
+        let doc = Location::from(dir.path().join("a.md"));
         let store = store(&dir);
         store
             .save(
@@ -496,7 +499,7 @@ mod tests {
     #[test]
     fn a_document_with_no_highlights_left_has_no_record() {
         let dir = tempfile::tempdir().unwrap();
-        let doc = dir.path().join("a.md");
+        let doc = Location::from(dir.path().join("a.md"));
         let store = store(&dir);
         store
             .save(
@@ -515,7 +518,7 @@ mod tests {
     #[test]
     fn a_record_that_cannot_be_read_is_empty() {
         let dir = tempfile::tempdir().unwrap();
-        let doc = dir.path().join("a.md");
+        let doc = Location::from(dir.path().join("a.md"));
         let store = store(&dir);
         fs::write(store.record_path(&doc), b"{ not json").unwrap();
 
@@ -525,7 +528,7 @@ mod tests {
     #[test]
     fn a_record_of_another_version_is_empty() {
         let dir = tempfile::tempdir().unwrap();
-        let doc = dir.path().join("a.md");
+        let doc = Location::from(dir.path().join("a.md"));
         let store = store(&dir);
         fs::write(
             store.record_path(&doc),
@@ -545,13 +548,19 @@ mod tests {
         let store = Store::new(root.join("store"));
         let highlight = Highlight::new(anchor("x", 0, 1), HighlightColor::Blue);
         store
-            .save(&root.join("Notes.md"), std::slice::from_ref(&highlight))
+            .save(
+                &Location::from(root.join("Notes.md")),
+                std::slice::from_ref(&highlight),
+            )
             .unwrap();
 
-        assert_eq!(store.load(&root.join("notes.md")), vec![highlight]);
+        assert_eq!(
+            store.load(&Location::from(root.join("notes.md"))),
+            vec![highlight]
+        );
         assert!(same_document(
-            &root.join("Notes.md"),
-            &root.join("notes.md")
+            &Location::from(root.join("Notes.md")),
+            &Location::from(root.join("notes.md"))
         ));
     }
 
@@ -565,17 +574,26 @@ mod tests {
         let store = Store::new(root.join("store"));
         let highlight = Highlight::new(anchor("x", 0, 1), HighlightColor::Blue);
         store
-            .save(&root.join("link.md"), std::slice::from_ref(&highlight))
+            .save(
+                &Location::from(root.join("link.md")),
+                std::slice::from_ref(&highlight),
+            )
             .unwrap();
 
-        assert_eq!(store.load(&root.join("notes.md")), vec![highlight]);
-        assert!(same_document(&root.join("link.md"), &root.join("notes.md")));
+        assert_eq!(
+            store.load(&Location::from(root.join("notes.md"))),
+            vec![highlight]
+        );
+        assert!(same_document(
+            &Location::from(root.join("link.md")),
+            &Location::from(root.join("notes.md"))
+        ));
     }
 
     #[test]
     fn a_change_is_kept_only_when_it_changed_something() {
         let dir = tempfile::tempdir().unwrap();
-        let doc = dir.path().join("a.md");
+        let doc = Location::from(dir.path().join("a.md"));
         let store = store(&dir);
 
         assert!(!store.change(&doc, |_| false).unwrap());
@@ -593,7 +611,7 @@ mod tests {
     #[test]
     fn where_the_page_found_a_highlight_is_kept() {
         let dir = tempfile::tempdir().unwrap();
-        let doc = dir.path().join("a.md");
+        let doc = Location::from(dir.path().join("a.md"));
         let store = store(&dir);
         let highlight = Highlight::new(anchor("words", 10, 3), HighlightColor::Pink);
         let id = highlight.id.clone();

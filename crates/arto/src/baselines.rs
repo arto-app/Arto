@@ -15,6 +15,7 @@
 
 use crate::tasks::{self, Tick};
 use crate::utils::data_store::{evict, record_file_name, touch, write_atomically};
+use arto_types::Location;
 use chrono::{DateTime, Local};
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
@@ -22,7 +23,7 @@ use flate2::Compression;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 mod changes;
@@ -83,7 +84,8 @@ pub fn advances(moment: Moment, has_baseline: bool) -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct Baseline {
     version: u32,
-    pub path: PathBuf,
+    #[serde(rename = "path")]
+    pub location: Location,
     pub read_at: DateTime<Local>,
     pub source: String,
 }
@@ -106,7 +108,7 @@ impl Store {
 
     /// The version of `document` last read, or `None` when there is none or
     /// it cannot be read.
-    pub(crate) fn load(&self, document: &Path) -> Option<Baseline> {
+    pub(crate) fn load(&self, document: &Location) -> Option<Baseline> {
         let path = self.file(document);
         let file = fs::File::open(&path).ok()?;
         let mut json = Vec::new();
@@ -123,7 +125,7 @@ impl Store {
     ///
     /// Returns whether it was kept: a document past the size limit is not,
     /// and loses the version it had, which no longer says what was read.
-    pub(crate) fn advance(&self, document: &Path, source: &str) -> io::Result<bool> {
+    pub(crate) fn advance(&self, document: &Location, source: &str) -> io::Result<bool> {
         let _updating = updating();
         if source.len() > self.max_document_bytes {
             self.forget(document);
@@ -131,7 +133,7 @@ impl Store {
         }
         self.keep(&Baseline {
             version: VERSION,
-            path: document.to_path_buf(),
+            location: document.clone(),
             read_at: Local::now(),
             source: source.to_string(),
         })?;
@@ -144,7 +146,12 @@ impl Store {
     ///
     /// The reader's own tick is not news to them; without this, the tick
     /// would be marked as a change on the next draw.
-    pub(crate) fn carry_tick(&self, document: &Path, before: &str, tick: Tick) -> io::Result<()> {
+    pub(crate) fn carry_tick(
+        &self,
+        document: &Location,
+        before: &str,
+        tick: Tick,
+    ) -> io::Result<()> {
         // Held from the read to the write: two windows ticking the same
         // document would otherwise each keep a version with only their own
         // tick in it.
@@ -165,7 +172,7 @@ impl Store {
     fn keep(&self, baseline: &Baseline) -> io::Result<()> {
         let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
         gzip.write_all(&serde_json::to_vec(baseline)?)?;
-        let path = self.file(&baseline.path);
+        let path = self.file(&baseline.location);
         write_atomically(&path, &gzip.finish()?)?;
         evict(&self.root, self.max_bytes, &path, &[]);
         Ok(())
@@ -176,7 +183,7 @@ impl Store {
     /// is none yet.
     pub(crate) fn compare(
         &self,
-        document: &Path,
+        document: &Location,
         source: &str,
         ignore_whitespace: bool,
     ) -> Comparison {
@@ -189,7 +196,7 @@ impl Store {
         let baseline = self.load(document);
         if advances(Moment::Rendered, baseline.is_some()) {
             if let Err(error) = self.advance(document, source) {
-                tracing::warn!(%error, ?document, "the version last read was not kept");
+                tracing::warn!(%error, %document, "the version last read was not kept");
             }
         }
         baseline
@@ -200,17 +207,19 @@ impl Store {
             .unwrap_or_default()
     }
 
-    fn forget(&self, document: &Path) {
+    fn forget(&self, document: &Location) {
         if let Err(error) = fs::remove_file(self.file(document)) {
             if error.kind() != io::ErrorKind::NotFound {
-                tracing::warn!(%error, ?document, "the version last read was not deleted");
+                tracing::warn!(%error, %document, "the version last read was not deleted");
             }
         }
     }
 
-    fn file(&self, document: &Path) -> PathBuf {
-        self.root
-            .join(record_file_name(&[&document.to_string_lossy()], "json.gz"))
+    fn file(&self, document: &Location) -> PathBuf {
+        let key = match document {
+            Location::Local(path) => path.to_string_lossy(),
+        };
+        self.root.join(record_file_name(&[&key], "json.gz"))
     }
 }
 
@@ -233,7 +242,7 @@ pub struct Comparison {
 }
 
 /// What changed in `document` since it was last read, from the app's store.
-pub fn compare(document: &Path, source: &str, ignore_whitespace: bool) -> Comparison {
+pub fn compare(document: &Location, source: &str, ignore_whitespace: bool) -> Comparison {
     STORE
         .as_ref()
         .map(|store| store.compare(document, source, ignore_whitespace))
@@ -242,22 +251,22 @@ pub fn compare(document: &Path, source: &str, ignore_whitespace: bool) -> Compar
 
 /// Carry the reader's tick into the version of `document` last read, in the
 /// app's store; see [`Store::carry_tick`].
-pub fn carry_tick(document: &Path, before: &str, tick: Tick) {
+pub fn carry_tick(document: &Location, before: &str, tick: Tick) {
     let Some(store) = STORE.as_ref() else {
         return;
     };
     if let Err(error) = store.carry_tick(document, before, tick) {
-        tracing::warn!(%error, ?document, "the tick was not kept in the version last read");
+        tracing::warn!(%error, %document, "the tick was not kept in the version last read");
     }
 }
 
 /// Keep `source` as the version of `document` last read, in the app's store.
-pub fn advance(document: &Path, source: &str) {
+pub fn advance(document: &Location, source: &str) {
     let Some(store) = STORE.as_ref() else {
         return;
     };
     if let Err(error) = store.advance(document, source) {
-        tracing::warn!(%error, ?document, "the version last read was not kept");
+        tracing::warn!(%error, %document, "the version last read was not kept");
     }
 }
 
@@ -267,6 +276,10 @@ mod tests {
 
     const DOC: &str = "/notes/a.md";
 
+    fn local(path: &str) -> Location {
+        Location::from(std::path::Path::new(path))
+    }
+
     fn store(dir: &tempfile::TempDir) -> Store {
         Store::new(dir.path().to_path_buf(), MAX_BYTES, MAX_DOCUMENT_BYTES)
     }
@@ -274,23 +287,23 @@ mod tests {
     #[test]
     fn a_version_kept_is_there_when_the_document_is_opened_again() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(store(&dir).advance(Path::new(DOC), "# 読む\n").unwrap());
+        assert!(store(&dir).advance(&local(DOC), "# 読む\n").unwrap());
 
-        let baseline = store(&dir).load(Path::new(DOC)).unwrap();
+        let baseline = store(&dir).load(&local(DOC)).unwrap();
 
         assert_eq!(baseline.source, "# 読む\n");
-        assert_eq!(baseline.path, Path::new(DOC));
-        assert!(store(&dir).load(Path::new("/notes/b.md")).is_none());
+        assert_eq!(baseline.location, local(DOC));
+        assert!(store(&dir).load(&local("/notes/b.md")).is_none());
     }
 
     #[test]
     fn a_version_kept_again_replaces_the_last() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir);
-        store.advance(Path::new(DOC), "first").unwrap();
-        store.advance(Path::new(DOC), "second").unwrap();
+        store.advance(&local(DOC), "first").unwrap();
+        store.advance(&local(DOC), "second").unwrap();
 
-        assert_eq!(store.load(Path::new(DOC)).unwrap().source, "second");
+        assert_eq!(store.load(&local(DOC)).unwrap().source, "second");
     }
 
     #[test]
@@ -298,23 +311,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf(), MAX_BYTES, 10);
 
-        assert!(!store.advance(Path::new(DOC), "longer than ten").unwrap());
-        assert!(store.load(Path::new(DOC)).is_none());
+        assert!(!store.advance(&local(DOC), "longer than ten").unwrap());
+        assert!(store.load(&local(DOC)).is_none());
     }
 
     #[test]
     fn a_document_that_grew_past_the_limit_is_neither_compared_nor_kept() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path().to_path_buf(), MAX_BYTES, 10);
-        store.advance(Path::new(DOC), "short").unwrap();
+        store.advance(&local(DOC), "short").unwrap();
 
         assert_eq!(
-            store
-                .compare(Path::new(DOC), "much longer now", true)
-                .changes,
+            store.compare(&local(DOC), "much longer now", true).changes,
             []
         );
-        assert!(store.load(Path::new(DOC)).is_none());
+        assert!(store.load(&local(DOC)).is_none());
     }
 
     #[test]
@@ -326,12 +337,12 @@ mod tests {
             .collect();
         let store = Store::new(dir.path().to_path_buf(), 20_000, MAX_DOCUMENT_BYTES);
         for document in ["/a.md", "/b.md", "/c.md"] {
-            store.advance(Path::new(document), &text).unwrap();
+            store.advance(&local(document), &text).unwrap();
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
 
-        assert!(store.load(Path::new("/a.md")).is_none());
-        assert!(store.load(Path::new("/c.md")).is_some());
+        assert!(store.load(&local("/a.md")).is_none());
+        assert!(store.load(&local("/c.md")).is_some());
     }
 
     #[test]
@@ -347,38 +358,60 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir);
 
-        let first = store.compare(Path::new(DOC), "one\n", true);
+        let first = store.compare(&local(DOC), "one\n", true);
         assert_eq!(first.changes, []);
         assert_eq!(first.read_at, None);
-        assert_eq!(store.load(Path::new(DOC)).unwrap().source, "one\n");
+        assert_eq!(store.load(&local(DOC)).unwrap().source, "one\n");
     }
 
     #[test]
     fn a_document_drawn_again_is_compared_with_the_version_read() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir);
-        store.advance(Path::new(DOC), "one\n").unwrap();
+        store.advance(&local(DOC), "one\n").unwrap();
 
-        let read_at = store.load(Path::new(DOC)).unwrap().read_at;
+        let read_at = store.load(&local(DOC)).unwrap().read_at;
 
-        let first = store.compare(Path::new(DOC), "one\ntwo\n", true);
-        let again = store.compare(Path::new(DOC), "one\ntwo\nthree\n", true);
+        let first = store.compare(&local(DOC), "one\ntwo\n", true);
+        let again = store.compare(&local(DOC), "one\ntwo\nthree\n", true);
 
         assert_eq!(first.changes, [Change::Added { start: 2, end: 2 }]);
         assert_eq!(again.changes, [Change::Added { start: 2, end: 3 }]);
         // When it was read, so the page can say since when.
         assert_eq!(first.read_at, Some(read_at));
         assert_eq!(again.read_at, Some(read_at));
-        assert_eq!(store.load(Path::new(DOC)).unwrap().source, "one\n");
+        assert_eq!(store.load(&local(DOC)).unwrap().source, "one\n");
     }
 
     #[test]
     fn a_version_that_cannot_be_read_is_none() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir);
-        fs::write(store.file(Path::new(DOC)), b"not gzip").unwrap();
+        fs::write(store.file(&local(DOC)), b"not gzip").unwrap();
 
-        assert!(store.load(Path::new(DOC)).is_none());
+        assert!(store.load(&local(DOC)).is_none());
+    }
+
+    #[test]
+    fn a_version_written_with_a_path_reads_back_under_the_same_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(&dir);
+        let json = serde_json::json!({
+            "version": VERSION,
+            "path": DOC,
+            "readAt": Local::now(),
+            "source": "text",
+        });
+        let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
+        gzip.write_all(json.to_string().as_bytes()).unwrap();
+        let file = dir.path().join(record_file_name(&[DOC], "json.gz"));
+        fs::write(&file, gzip.finish().unwrap()).unwrap();
+
+        let baseline = store.load(&local(DOC)).unwrap();
+
+        assert_eq!(store.file(&local(DOC)), file);
+        assert_eq!(baseline.location, local(DOC));
+        assert_eq!(baseline.source, "text");
     }
 
     #[test]
@@ -393,9 +426,9 @@ mod tests {
         });
         let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
         gzip.write_all(json.to_string().as_bytes()).unwrap();
-        fs::write(store.file(Path::new(DOC)), gzip.finish().unwrap()).unwrap();
+        fs::write(store.file(&local(DOC)), gzip.finish().unwrap()).unwrap();
 
-        assert!(store.load(Path::new(DOC)).is_none());
+        assert!(store.load(&local(DOC)).is_none());
     }
 
     fn tick(line: usize, checked: bool) -> Tick {
@@ -410,14 +443,14 @@ mod tests {
     fn a_task_the_reader_ticked_is_not_a_change_since_they_read_it() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir);
-        store.advance(Path::new(DOC), "- [ ] a\n- [ ] b\n").unwrap();
-        let read_at = store.load(Path::new(DOC)).unwrap().read_at;
+        store.advance(&local(DOC), "- [ ] a\n- [ ] b\n").unwrap();
+        let read_at = store.load(&local(DOC)).unwrap().read_at;
 
         store
-            .carry_tick(Path::new(DOC), "- [ ] a\n- [ ] b\n", tick(2, true))
+            .carry_tick(&local(DOC), "- [ ] a\n- [ ] b\n", tick(2, true))
             .unwrap();
 
-        let compared = store.compare(Path::new(DOC), "- [ ] a\n- [x] b\n", true);
+        let compared = store.compare(&local(DOC), "- [ ] a\n- [x] b\n", true);
         assert_eq!(compared.changes, []);
         assert_eq!(compared.read_at, Some(read_at));
     }
@@ -426,14 +459,14 @@ mod tests {
     fn a_tick_on_a_line_the_reader_has_not_read_stays_a_change() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(&dir);
-        store.advance(Path::new(DOC), "- [ ] a\n").unwrap();
+        store.advance(&local(DOC), "- [ ] a\n").unwrap();
 
         // The file gained a task since it was read, and the reader ticked it.
         store
-            .carry_tick(Path::new(DOC), "- [ ] a\n- [ ] new\n", tick(2, true))
+            .carry_tick(&local(DOC), "- [ ] a\n- [ ] new\n", tick(2, true))
             .unwrap();
 
-        assert_eq!(store.load(Path::new(DOC)).unwrap().source, "- [ ] a\n");
+        assert_eq!(store.load(&local(DOC)).unwrap().source, "- [ ] a\n");
     }
 
     #[test]
@@ -442,9 +475,9 @@ mod tests {
         let store = store(&dir);
 
         store
-            .carry_tick(Path::new(DOC), "- [ ] a\n", tick(1, true))
+            .carry_tick(&local(DOC), "- [ ] a\n", tick(1, true))
             .unwrap();
 
-        assert!(store.load(Path::new(DOC)).is_none());
+        assert!(store.load(&local(DOC)).is_none());
     }
 }

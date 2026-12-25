@@ -236,7 +236,7 @@ pub fn ContentContextMenu(menu: ContentContextMenuState, on_close: EventHandler<
             // and so is one that lands on a paragraph, once the paragraph's own
             // offers have been made. These are the same things the panel offers
             // on the row that opened it.
-            if state.current_file().is_some() {
+            if state.current_location().is_some() {
                 ContextMenuSeparator {}
 
                 ActionItem {

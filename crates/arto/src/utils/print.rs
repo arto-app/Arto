@@ -13,7 +13,8 @@
 
 #[cfg(target_os = "macos")]
 use std::path::Path;
-use std::path::PathBuf;
+
+use arto_types::Location;
 
 use dioxus::document;
 #[cfg(target_os = "macos")]
@@ -28,7 +29,7 @@ use crate::keybindings::dispatcher::show_action_feedback;
 /// On macOS this runs an `NSPrintOperation`, so the system dialog provides
 /// "Save as PDF" as well. `file` names the print job, which becomes
 /// the default file name offered by "Save as PDF".
-pub fn print_window(file: Option<PathBuf>) {
+pub fn print_window(file: Option<Location>) {
     spawn_detached(async move {
         // Forcing the light theme for print (and restoring it afterwards)
         // only runs on macOS. There `run_print_dialog` awaits the print
@@ -74,21 +75,24 @@ pub fn print_window(file: Option<PathBuf>) {
 
 /// Ask where to, and write the document there as a PDF in the reader's theme.
 #[cfg(target_os = "macos")]
-pub fn export_pdf(file: Option<PathBuf>) {
+pub fn export_pdf(file: Option<Location>) {
     spawn_detached(async move {
         let mut dialog = rfd::FileDialog::new()
             .add_filter("PDF", &["pdf"])
             .set_file_name(format!(
                 "{}.pdf",
-                job_title(file.as_deref()).unwrap_or_else(|| "Arto".to_string())
+                job_title(file.as_ref()).unwrap_or_else(|| "Arto".to_string())
             ));
-        if let Some(parent) = file.as_deref().and_then(Path::parent) {
+        let folder = file
+            .as_ref()
+            .and_then(|Location::Local(path)| path.parent());
+        if let Some(parent) = folder {
             dialog = dialog.set_directory(parent);
         }
         let Some(destination) = dialog.save_file() else {
             return;
         };
-        match write_pdf(file.as_deref(), &destination).await {
+        match write_pdf(file.as_ref(), &destination).await {
             Ok(()) => show_action_feedback(&t!("keybindings.feedback.pdf_saved")),
             Err(e) => {
                 tracing::error!(%e, ?destination, "Failed to export a PDF");
@@ -102,12 +106,12 @@ pub fn export_pdf(file: Option<PathBuf>) {
 /// into a file is a call of each webview's own, and only WebKit's on macOS is
 /// made here.
 #[cfg(not(target_os = "macos"))]
-pub fn export_pdf(file: Option<PathBuf>) {
+pub fn export_pdf(file: Option<Location>) {
     print_window(file);
 }
 
 #[cfg(target_os = "macos")]
-async fn write_pdf(file: Option<&Path>, destination: &Path) -> anyhow::Result<()> {
+async fn write_pdf(file: Option<&Location>, destination: &Path) -> anyhow::Result<()> {
     use anyhow::{ensure, Context};
 
     let mut eval = document::eval(
@@ -141,22 +145,23 @@ async fn write_pdf(file: Option<&Path>, destination: &Path) -> anyhow::Result<()
 
 /// What a print job is called, which is also the file name suggested for it.
 #[cfg(target_os = "macos")]
-fn job_title(file: Option<&Path>) -> Option<String> {
-    Some(file?.file_stem()?.to_string_lossy().into_owned())
+fn job_title(file: Option<&Location>) -> Option<String> {
+    let Location::Local(path) = file?;
+    Some(path.file_stem()?.to_string_lossy().into_owned())
 }
 
 /// Run the print dialog and resolve once it has been closed.
 #[cfg(target_os = "macos")]
-async fn run_print_dialog(file: Option<PathBuf>) {
+async fn run_print_dialog(file: Option<Location>) {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    macos::start_print_operation(job_title(file.as_deref()), None, tx);
+    macos::start_print_operation(job_title(file.as_ref()), None, tx);
     // Resolves when the dialog closes (delegate callback fires) or
     // immediately when the sender is dropped on a failure path.
     let _ = rx.await;
 }
 
 #[cfg(not(target_os = "macos"))]
-async fn run_print_dialog(_file: Option<PathBuf>) {
+async fn run_print_dialog(_file: Option<Location>) {
     if let Err(e) = dioxus::desktop::window().webview.print() {
         tracing::warn!("Failed to open print dialog: {e}");
     }

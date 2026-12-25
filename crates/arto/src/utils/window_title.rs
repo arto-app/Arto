@@ -1,10 +1,11 @@
 use crate::state::DocumentContent;
+use arto_types::Location;
 use rust_i18n::t;
 use std::borrow::Cow;
-use std::path::Path;
 
-/// Extract filename from path, returning "Unknown" if unavailable
-fn extract_filename(path: &Path) -> Cow<'_, str> {
+/// Extract the document's name, returning "Unknown" if unavailable
+fn extract_filename(location: &Location) -> Cow<'_, str> {
+    let Location::Local(path) = location;
     path.file_name()
         .and_then(|n| n.to_str())
         .map_or_else(|| t!("app.window_title.unknown_file"), Cow::Borrowed)

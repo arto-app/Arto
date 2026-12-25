@@ -12,6 +12,7 @@ use crate::components::lens_controls::LensControls;
 use crate::components::reading_time::ReadingTime;
 use crate::components::theme_selector::ThemeSelector;
 use crate::state::AppState;
+use arto_types::Location;
 
 #[component]
 pub fn Header() -> Element {
@@ -20,7 +21,7 @@ pub fn Header() -> Element {
     let mut is_menu_open = use_signal(|| false);
 
     let document = state.document();
-    let file_path = document.file().map(|file| file.to_path_buf());
+    let location = document.location().cloned();
     let file = document.display_name();
     // A search takes the breadcrumb's room rather than a row of its own: one
     // row is all it needs once the pinned marks live in the contents, and a
@@ -94,16 +95,18 @@ pub fn Header() -> Element {
                     hidden: finding,
 
                     // Bookmark, copy path, and reload buttons (shown on hover)
-                    if let Some(path) = file_path {
+                    if let Some(location) = location {
                         // Bookmark button
-                        BookmarkButton { path: path.to_path_buf() }
+                        BookmarkButton { location: location.clone() }
 
                         button {
                             class: "nav-button copy-button",
                             class: if *is_copied.read() { "copied" },
                             title: t!("header.copy_full_path").to_string(),
                             onclick: {
-                                let path_str = path.to_string_lossy().to_string();
+                                let path_str = match &location {
+                                    Location::Local(path) => path.to_string_lossy().to_string(),
+                                };
                                 move |_| {
                                     crate::utils::clipboard::copy_text(&path_str);
                                     // Show success feedback

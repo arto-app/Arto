@@ -135,7 +135,7 @@ fn UserHighlightRow(
     let remove = {
         let id = id.clone();
         move |_| {
-            if let Some(file) = state.current_file() {
+            if let Some(file) = state.current_location() {
                 crate::highlights::remove_highlights(&file, std::slice::from_ref(&id));
             }
             show_popover.set(false);
@@ -187,7 +187,7 @@ fn UserHighlightRow(
                             on_pick: {
                                 let id = id.clone();
                                 move |choice| {
-                                    if let Some(file) = state.current_file() {
+                                    if let Some(file) = state.current_location() {
                                         crate::highlights::recolor(&file, &id, choice);
                                     }
                                     show_popover.set(false);

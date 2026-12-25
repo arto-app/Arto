@@ -8,7 +8,9 @@
 //! the keybindings among it — for two enums.
 
 mod file_open_behavior;
+mod location;
 mod theme;
 
 pub use file_open_behavior::*;
+pub use location::*;
 pub use theme::*;

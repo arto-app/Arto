@@ -9,8 +9,9 @@ use crate::fuzzy::{best, Query};
 use crate::keybindings::{command_name, Action, COMMAND_ACTIONS};
 use crate::state::AppState;
 use crate::visits::{Visit, VISITS};
+use arto_types::Location;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// How many rows the palette will draw at once.
@@ -50,11 +51,11 @@ pub enum Row {
     /// Somewhere to go back to.
     Document(Visit),
     /// A document that was kept, whether or not it has been read lately.
-    Starred(PathBuf),
+    Starred(Location),
     /// A folder to work in.
-    Place(PathBuf),
+    Place(Location),
     /// A document under the folder this window is working in, read or not.
-    File(PathBuf),
+    File(Location),
 }
 
 impl Row {
@@ -84,11 +85,13 @@ impl Row {
     }
 
     /// The document or folder this row leads to, if it leads anywhere.
-    fn path(&self) -> Option<&Path> {
+    fn location(&self) -> Option<&Location> {
         match self {
             Self::Command(_) => None,
-            Self::Document(visit) => Some(&visit.path),
-            Self::Starred(path) | Self::Place(path) | Self::File(path) => Some(path),
+            Self::Document(visit) => Some(&visit.location),
+            Self::Starred(location) | Self::Place(location) | Self::File(location) => {
+                Some(location)
+            }
         }
     }
 
@@ -107,10 +110,10 @@ impl Row {
     fn key(&self) -> String {
         match self {
             Self::Command(action) => format!("command:{action}"),
-            Self::Document(visit) => format!("document:{}", visit.path.display()),
-            Self::Starred(path) => format!("starred:{}", path.display()),
-            Self::Place(path) => format!("place:{}", path.display()),
-            Self::File(path) => format!("file:{}", path.display()),
+            Self::Document(visit) => format!("document:{}", visit.location),
+            Self::Starred(location) => format!("starred:{location}"),
+            Self::Place(location) => format!("place:{location}"),
+            Self::File(location) => format!("file:{location}"),
         }
     }
 }
@@ -126,13 +129,13 @@ pub struct Sources<'a> {
     /// The reading history, newest first.
     pub visits: &'a [Visit],
     /// The documents starred.
-    pub starred: &'a [PathBuf],
+    pub starred: &'a [Location],
     /// The folders kept.
-    pub places: &'a [PathBuf],
+    pub places: &'a [Location],
     /// The files under the folder this window is in, once they are listed.
     pub files: Option<&'a Listing>,
     /// The document this window is showing, which the palette leaves out.
-    pub current: Option<&'a Path>,
+    pub current: Option<&'a Location>,
 }
 
 /// The commands `query` names, best first and at most `cap` of them.
@@ -190,12 +193,12 @@ pub fn rows_for(sources: Sources<'_>, query: &str) -> Vec<Row> {
         .into_iter()
         .cloned()
         .map(Row::Document);
-    let stars = kept_paths(sources.starred, &query, sources.current)
+    let stars = kept_locations(sources.starred, &query, sources.current)
         .into_iter()
         .map(Row::Starred);
     // A place is a folder, so the exclusion can never fire here; passing it
     // anyway keeps the two kept lists the same call.
-    let folders = kept_paths(sources.places, &query, sources.current)
+    let folders = kept_locations(sources.places, &query, sources.current)
         .into_iter()
         .map(Row::Place);
 
@@ -212,9 +215,11 @@ pub fn rows_for(sources: Sources<'_>, query: &str) -> Vec<Row> {
     // of a list nothing else has had the chance to drop it from.
     let shown: HashSet<PathBuf> = rows
         .iter()
-        .filter_map(Row::path)
+        .filter_map(Row::location)
         .chain(sources.current)
-        .map(Path::to_path_buf)
+        .map(|location| match location {
+            Location::Local(path) => path.clone(),
+        })
         .collect();
     rows.extend(
         files_for(sources.files, &query, &shown)
@@ -230,14 +235,18 @@ pub fn rows_for(sources: Sources<'_>, query: &str) -> Vec<Row> {
 ///
 /// Nothing until something is typed: these are short lists the reader keeps,
 /// and the palette opens on the history.
-fn kept_paths(paths: &[PathBuf], query: &Query, except: Option<&Path>) -> Vec<PathBuf> {
+fn kept_locations(
+    locations: &[Location],
+    query: &Query,
+    except: Option<&Location>,
+) -> Vec<Location> {
     if query.is_empty() {
         return Vec::new();
     }
-    let ranked = paths
+    let ranked = locations
         .iter()
-        .filter(|path| Some(path.as_path()) != except)
-        .filter_map(|path| Some((query.rank_path(path)?, path)));
+        .filter(|location| Some(*location) != except)
+        .filter_map(|location| Some((query.rank_location(location)?, location)));
     best(ranked, MAX_KEPT).into_iter().cloned().collect()
 }
 
@@ -247,7 +256,7 @@ fn kept_paths(paths: &[PathBuf], query: &Query, except: Option<&Path>) -> Vec<Pa
 /// Matched against the path relative to that folder: the folder is the same
 /// for every candidate, so its name is noise in the middle of every haystack
 /// — and once it scores, noise that reorders the answer.
-fn files_for(listing: Option<&Listing>, query: &Query, shown: &HashSet<PathBuf>) -> Vec<PathBuf> {
+fn files_for(listing: Option<&Listing>, query: &Query, shown: &HashSet<PathBuf>) -> Vec<Location> {
     let Some(listing) = listing else {
         return Vec::new();
     };
@@ -262,7 +271,10 @@ fn files_for(listing: Option<&Listing>, query: &Query, shown: &HashSet<PathBuf>)
         .iter()
         .filter(|path| !shown.contains(*path))
         .filter_map(|path| Some((query.rank_path(listing.relative(path))?, path)));
-    best(ranked, MAX_FILE_ROWS).into_iter().cloned().collect()
+    best(ranked, MAX_FILE_ROWS)
+        .into_iter()
+        .map(Location::from)
+        .collect()
 }
 
 /// Everything the palette is offering right now, as its keys and its rows
@@ -282,7 +294,7 @@ pub fn current_rows(state: &AppState) -> Vec<Row> {
             starred: &starred,
             places: &places,
             files: listing.as_deref(),
-            current: document.file(),
+            current: document.location(),
         },
         &state.palette_query.read(),
     )
@@ -527,21 +539,24 @@ fn shortcut_hint(action: Action) -> Option<String> {
     crate::keybindings::shortcut_hint_for_global_action(&action.to_string())
 }
 
-/// The directory a row's path sits in, shortened the way the reader says it.
-fn parent_label(path: &std::path::Path) -> String {
-    crate::utils::paths::parent_label(path)
+/// The directory a row's document sits in, shortened the way the reader says
+/// it.
+fn parent_label(location: &Location) -> String {
+    match location {
+        Location::Local(path) => crate::utils::paths::parent_label(path),
+    }
 }
 
 /// What the reader kept, as two lists: the starred documents and the places.
-pub fn kept() -> (Vec<PathBuf>, Vec<PathBuf>) {
+pub fn kept() -> (Vec<Location>, Vec<Location>) {
     let bookmarks = crate::bookmarks::BOOKMARKS.read();
     let (places, starred): (Vec<_>, Vec<_>) = bookmarks
         .items
         .iter()
         .partition(|bookmark| bookmark.is_dir());
     (
-        starred.into_iter().map(|b| b.path.clone()).collect(),
-        places.into_iter().map(|b| b.path.clone()).collect(),
+        starred.into_iter().map(|b| b.location.clone()).collect(),
+        places.into_iter().map(|b| b.location.clone()).collect(),
     )
 }
 
@@ -596,10 +611,10 @@ pub fn PaletteRows(
                             {shortcut_hint(*action).unwrap_or_default()}
                         }
                     }
-                } else if let Some(path) = row.path() {
+                } else if let Some(location) = row.location() {
                     PalettePath {
                         key: "{row.key()}",
-                        path: path.to_path_buf(),
+                        location: location.clone(),
                         icon: row.icon(),
                         current: index == current,
                         query: query.clone(),
@@ -614,7 +629,7 @@ pub fn PaletteRows(
 /// A row that offers somewhere to go: its name, and the folder it is in.
 #[component]
 fn PalettePath(
-    path: PathBuf,
+    location: Location,
     icon: IconName,
     current: bool,
     #[props(default)] query: String,
@@ -624,14 +639,14 @@ fn PalettePath(
         div {
             class: "palette-row",
             class: if current { "keyboard-focused" },
-            title: "{path.display()}",
+            title: "{location}",
             onclick: move |_| on_pick.call(()),
             Icon { name: icon, size: 14 }
             span {
                 class: "palette-row-name",
-                DocumentName { path: path.clone(), query: query.clone() }
+                DocumentName { location: location.clone(), query: query.clone() }
             }
-            span { class: "palette-row-path", "{parent_label(&path)}" }
+            span { class: "palette-row-path", "{parent_label(&location)}" }
         }
     }
 }
@@ -640,7 +655,11 @@ fn PalettePath(
 mod tests {
     use super::*;
     use chrono::Local;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
+
+    fn local(path: &str) -> Location {
+        Location::from(Path::new(path))
+    }
 
     fn visit(path: &str) -> Visit {
         Visit::new(PathBuf::from(path), Local::now())
@@ -652,9 +671,9 @@ mod tests {
         let keys: Vec<String> = [
             Row::Command(Action::SearchOpen),
             Row::Document(visit(path)),
-            Row::Starred(PathBuf::from(path)),
-            Row::Place(PathBuf::from(path)),
-            Row::File(PathBuf::from(path)),
+            Row::Starred(local(path)),
+            Row::Place(local(path)),
+            Row::File(local(path)),
         ]
         .iter()
         .map(Row::key)
@@ -677,9 +696,9 @@ mod tests {
         let icons: Vec<IconName> = [
             Row::Command(Action::SearchOpen),
             Row::Document(visit(path)),
-            Row::Starred(PathBuf::from(path)),
-            Row::Place(PathBuf::from(path)),
-            Row::File(PathBuf::from(path)),
+            Row::Starred(local(path)),
+            Row::Place(local(path)),
+            Row::File(local(path)),
         ]
         .iter()
         .map(Row::icon)
@@ -710,17 +729,17 @@ mod tests {
         assert_eq!(step_cursor(5, 0, false), 0);
     }
 
-    fn kept_paths() -> (Vec<PathBuf>, Vec<PathBuf>) {
+    fn kept_locations() -> (Vec<Location>, Vec<Location>) {
         (
-            vec![PathBuf::from("/kept/spec.md")],
-            vec![PathBuf::from("/work/spec-project")],
+            vec![local("/kept/spec.md")],
+            vec![local("/work/spec-project")],
         )
     }
 
     fn sources<'a>(
         visits: &'a [Visit],
-        starred: &'a [PathBuf],
-        places: &'a [PathBuf],
+        starred: &'a [Location],
+        places: &'a [Location],
     ) -> Sources<'a> {
         Sources {
             visits,
@@ -743,7 +762,7 @@ mod tests {
     #[test]
     fn an_empty_query_lists_the_history_alone() {
         let visits = vec![visit("/docs/README.md"), visit("/docs/CHANGELOG.md")];
-        let (starred, places) = kept_paths();
+        let (starred, places) = kept_locations();
         let listed = listing("/docs", &["/docs/UNREAD.md"]);
         let rows = rows_for(
             Sources {
@@ -773,7 +792,7 @@ mod tests {
         let visits = vec![visit("/docs/README.md"), visit("/docs/CHANGELOG.md")];
         let rows = rows_for(
             Sources {
-                current: Some(Path::new("/docs/README.md")),
+                current: Some(&local("/docs/README.md")),
                 ..sources(&visits, &[], &[])
             },
             "",
@@ -789,7 +808,7 @@ mod tests {
             .collect();
         let rows = rows_for(
             Sources {
-                current: Some(Path::new("/docs/note-0.md")),
+                current: Some(&local("/docs/note-0.md")),
                 ..sources(&visits, &[], &[])
             },
             "",
@@ -800,14 +819,14 @@ mod tests {
 
     #[test]
     fn the_open_document_stays_out_of_every_list() {
-        let open = PathBuf::from("/work/spec.md");
+        let open = local("/work/spec.md");
         let visits = vec![visit("/work/spec.md")];
         let starred = vec![open.clone()];
         let listed = listing("/work", &["/work/spec.md"]);
         let rows = rows_for(
             Sources {
                 files: Some(&listed),
-                current: Some(open.as_path()),
+                current: Some(&open),
                 ..sources(&visits, &starred, &[])
             },
             "spec",
@@ -827,7 +846,7 @@ mod tests {
     #[test]
     fn a_query_reaches_the_stars_and_the_places_too() {
         let visits = vec![visit("/docs/spec-notes.md")];
-        let (starred, places) = kept_paths();
+        let (starred, places) = kept_locations();
         let rows = rows_for(sources(&visits, &starred, &places), "spec");
 
         let groups: Vec<_> = rows.iter().map(|row| row.group()).collect();
@@ -836,7 +855,7 @@ mod tests {
 
     #[test]
     fn what_the_query_does_not_name_stays_out() {
-        let (starred, places) = kept_paths();
+        let (starred, places) = kept_locations();
         let rows = rows_for(sources(&[], &starred, &places), "nothing like it");
         assert!(rows.is_empty());
     }
@@ -852,16 +871,13 @@ mod tests {
             "arch",
         );
 
-        assert_eq!(
-            rows,
-            vec![Row::File(PathBuf::from("/work/docs/architecture.md"))]
-        );
+        assert_eq!(rows, vec![Row::File(local("/work/docs/architecture.md"))]);
     }
 
     #[test]
     fn the_files_come_after_everything_the_reader_already_has() {
         let visits = vec![visit("/work/spec-notes.md")];
-        let (starred, places) = kept_paths();
+        let (starred, places) = kept_locations();
         let listed = listing("/work", &["/work/docs/spec-draft.md"]);
         let rows = rows_for(
             Sources {
@@ -891,7 +907,7 @@ mod tests {
             rows,
             vec![
                 Row::Document(visits[0].clone()),
-                Row::File(PathBuf::from("/work/guidelines.md")),
+                Row::File(local("/work/guidelines.md")),
             ]
         );
     }

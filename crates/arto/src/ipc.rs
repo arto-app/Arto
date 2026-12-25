@@ -386,13 +386,8 @@ fn watch_existing_window(window_id: WindowId, ready: Option<arto_lsp::Responder>
     let Some(ready) = ready else {
         return;
     };
-    let file = crate::window::main::get_window_state(window_id).and_then(|state| {
-        state
-            .document
-            .peek()
-            .file()
-            .map(std::path::Path::to_path_buf)
-    });
+    let file = crate::window::main::get_window_state(window_id)
+        .and_then(|state| state.document.peek().location().cloned());
     ready::await_window(window_id, file, ready);
     let _ = crate::events::REPORT_READY_IN_WINDOW.send(window_id);
 }

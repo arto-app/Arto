@@ -1,3 +1,4 @@
+use arto_types::Location;
 use chrono::Local;
 use dioxus::prelude::*;
 use rust_i18n::t;
@@ -61,13 +62,13 @@ pub fn WelcomeView() -> Element {
     let places: Vec<PathBuf> = all_places.iter().take(MAX_ROWS).cloned().collect();
     let more_places = all_places.len() > places.len();
     // A starred folder is a place, and the places are listed as places.
-    let all_starred: Vec<PathBuf> = bookmarks
+    let all_starred: Vec<Location> = bookmarks
         .items
         .iter()
         .filter(|bookmark| !bookmark.is_dir())
-        .map(|bookmark| bookmark.path.clone())
+        .map(|bookmark| bookmark.location.clone())
         .collect();
-    let starred: Vec<PathBuf> = all_starred.iter().take(MAX_ROWS).cloned().collect();
+    let starred: Vec<Location> = all_starred.iter().take(MAX_ROWS).cloned().collect();
     let more_starred = all_starred.len() > starred.len();
     drop(bookmarks);
 
@@ -135,10 +136,13 @@ pub fn WelcomeView() -> Element {
                             for place in places {
                                 WelcomeRow {
                                     key: "{place.display()}",
-                                    path: place.clone(),
+                                    location: Location::from(&place),
                                     icon: IconName::Folder,
                                     when: when_read(crate::visits::last_read_under(&place), now),
-                                    on_pick: move |place: PathBuf| state.add_root(&place),
+                                    on_pick: move |place: Location| {
+                                        let Location::Local(place) = place;
+                                        state.add_root(&place)
+                                    },
                                 }
                             }
 
@@ -159,13 +163,13 @@ pub fn WelcomeView() -> Element {
                                     {t!("welcome.starred.heading").to_string()}
                                 }
 
-                                for path in starred {
+                                for location in starred {
                                     WelcomeRow {
-                                        key: "{path.display()}",
-                                        path: path.clone(),
+                                        key: "{location}",
+                                        location: location.clone(),
                                         icon: IconName::File,
-                                        when: when_read(crate::visits::last_read(&path), now),
-                                        on_pick: move |path: PathBuf| state.open_file(&path),
+                                        when: when_read(crate::visits::last_read(&location), now),
+                                        on_pick: move |location: Location| state.open_file(location),
                                     }
                                 }
 
@@ -205,11 +209,11 @@ pub fn WelcomeView() -> Element {
                                     // read on two days is a row under each,
                                     // and two siblings with one key are one
                                     // row to the renderer.
-                                    key: "{visit.at}:{visit.path.display()}",
-                                    path: visit.path.clone(),
+                                    key: "{visit.at}:{visit.location}",
+                                    location: visit.location.clone(),
                                     icon: IconName::File,
                                     when: crate::visits::short_when(visit.at, now),
-                                    on_pick: move |path: PathBuf| state.open_file(&path),
+                                    on_pick: move |location: Location| state.open_file(location),
                                 }
                             }
                         }
@@ -256,23 +260,23 @@ fn when_read(at: Option<chrono::DateTime<Local>>, now: chrono::DateTime<Local>) 
 /// go to next.
 #[component]
 fn WelcomeRow(
-    path: PathBuf,
+    location: Location,
     icon: IconName,
     when: String,
-    on_pick: EventHandler<PathBuf>,
+    on_pick: EventHandler<Location>,
 ) -> Element {
     rsx! {
         div {
             class: "welcome-row",
-            title: "{path.display()}",
+            title: "{location}",
             onclick: {
-                let path = path.clone();
-                move |_| on_pick.call(path.clone())
+                let location = location.clone();
+                move |_| on_pick.call(location.clone())
             },
             Icon { name: icon, size: 14 }
             span {
                 class: "welcome-row-name",
-                DocumentName { path: path.clone() }
+                DocumentName { location: location.clone() }
             }
             if !when.is_empty() {
                 span { class: "welcome-row-when", "{when}" }

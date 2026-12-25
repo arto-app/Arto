@@ -29,15 +29,15 @@
 //! window that closes — or is torn down mid-draw — strands nothing.
 
 use arto_lsp::{AppliedResult, Responder};
+use arto_types::Location;
 use dioxus::desktop::tao::window::WindowId;
 use parking_lot::Mutex;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// A responder, and the file its request left the window showing (`None`
 /// for the welcome page).
-pub type Waiting = (Option<PathBuf>, Responder);
+pub type Waiting = (Option<Location>, Responder);
 
 /// Signals whose window is already open.
 static AWAITING_WINDOW: LazyLock<Mutex<HashMap<WindowId, Vec<Waiting>>>> =
@@ -52,7 +52,7 @@ static AWAITING_NEW_WINDOW: LazyLock<Mutex<Vec<Responder>>> =
 /// The file is recorded now rather than read when the window gets round to
 /// answering, because by then a later request may already have replaced it,
 /// and the draw of its file is not the one this request asked about.
-pub fn await_window(window_id: WindowId, file: Option<PathBuf>, responder: Responder) {
+pub fn await_window(window_id: WindowId, file: Option<Location>, responder: Responder) {
     AWAITING_WINDOW
         .lock()
         .entry(window_id)
@@ -84,12 +84,12 @@ pub fn take_pending(window_id: WindowId) -> Vec<Waiting> {
 /// Split `waiting` into those whose request left the window on `shown` and
 /// those whose file has since been replaced, which no draw will answer.
 pub fn split_by_shown_file<T>(
-    waiting: Vec<(Option<PathBuf>, T)>,
-    shown: Option<&Path>,
+    waiting: Vec<(Option<Location>, T)>,
+    shown: Option<&Location>,
 ) -> (Vec<T>, Vec<T>) {
     let (drawn, superseded): (Vec<_>, Vec<_>) = waiting
         .into_iter()
-        .partition(|(file, _)| file.as_deref() == shown);
+        .partition(|(file, _)| file.as_ref() == shown);
     (
         drawn.into_iter().map(|(_, waiter)| waiter).collect(),
         superseded.into_iter().map(|(_, waiter)| waiter).collect(),
@@ -113,16 +113,18 @@ pub fn forget_window(window_id: WindowId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn test_a_request_whose_file_was_replaced_is_not_answered_by_the_draw() {
         let waiting = vec![
-            (Some(PathBuf::from("/a.md")), "a"),
-            (Some(PathBuf::from("/b.md")), "b"),
+            (Some(Location::from(Path::new("/a.md"))), "a"),
+            (Some(Location::from(Path::new("/b.md"))), "b"),
             (None, "welcome"),
         ];
 
-        let (drawn, superseded) = split_by_shown_file(waiting, Some(Path::new("/b.md")));
+        let (drawn, superseded) =
+            split_by_shown_file(waiting, Some(&Location::from(Path::new("/b.md"))));
 
         assert_eq!(drawn, vec!["b"]);
         assert_eq!(superseded, vec!["a", "welcome"]);
@@ -130,7 +132,10 @@ mod tests {
 
     #[test]
     fn test_a_request_for_the_welcome_page_is_answered_by_its_draw() {
-        let waiting = vec![(None, "reopen"), (Some(PathBuf::from("/a.md")), "a")];
+        let waiting = vec![
+            (None, "reopen"),
+            (Some(Location::from(Path::new("/a.md"))), "a"),
+        ];
 
         let (drawn, superseded) = split_by_shown_file(waiting, None);
 

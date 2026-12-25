@@ -1,3 +1,4 @@
+use arto_types::Location;
 use std::path::{Path, PathBuf};
 
 use crate::components::popover::Popover;
@@ -73,7 +74,7 @@ const VIEWPORT_MARGIN: i32 = 8;
 pub struct SidebarContextMenuData {
     /// Viewport-clamped top-left origin, in unscaled CSS pixels.
     pub position: (i32, i32),
-    pub path: PathBuf,
+    pub location: Location,
     pub kind: SidebarItemKind,
     pub role: SidebarRowRole,
 }
@@ -85,7 +86,7 @@ pub struct SidebarContextMenuData {
 /// take it away. This is what a row does to ask for it.
 pub fn open_row_context_menu(
     mut state: AppState,
-    path: &std::path::Path,
+    location: &Location,
     kind: SidebarItemKind,
     role: SidebarRowRole,
     evt: &Event<MouseData>,
@@ -106,7 +107,7 @@ pub fn open_row_context_menu(
         .set(Some(SidebarContextMenuData::new(
             cursor,
             viewport,
-            path.to_path_buf(),
+            location.clone(),
             kind,
             role,
         )));
@@ -117,7 +118,7 @@ impl SidebarContextMenuData {
     pub fn new(
         cursor: (i32, i32),
         viewport: (i32, i32),
-        path: PathBuf,
+        location: impl Into<Location>,
         kind: SidebarItemKind,
         role: SidebarRowRole,
     ) -> Self {
@@ -125,7 +126,7 @@ impl SidebarContextMenuData {
             clamp_menu_position(cursor, (MENU_WIDTH, MENU_HEIGHT), viewport, VIEWPORT_MARGIN);
         Self {
             position,
-            path,
+            location: location.into(),
             kind,
             role,
         }
@@ -145,7 +146,7 @@ pub(super) fn context_action_should_proceed(path: &Path) -> bool {
 #[component]
 pub fn SidebarContextMenu(
     position: (i32, i32),
-    path: PathBuf,
+    location: Location,
     kind: SidebarItemKind,
     role: SidebarRowRole,
     on_close: EventHandler<()>,
@@ -161,7 +162,8 @@ pub fn SidebarContextMenu(
     let shortcut = |action| shortcut_hint_for_context_action(KeyContext::Sidebar, action);
 
     let is_file = kind == SidebarItemKind::File;
-    let is_bookmarked = BOOKMARKS.read().contains(&path);
+    let is_bookmarked = BOOKMARKS.read().contains(&location);
+    let Location::Local(path) = &location;
 
     // Dynamic labels based on item kind
     let open_label = if is_file {
@@ -193,7 +195,7 @@ pub fn SidebarContextMenu(
             // what it is missing is the way out of the top of it. The folder
             // above a root is the only one the tree does not already draw.
             if role.is_root() {
-                if folder_above(&path, role).is_some() {
+                if folder_above(path, role).is_some() {
                     ContextMenuItem {
                         label: if role == SidebarRowRole::PlaceRoot {
                             t!("sidebar.context_menu.move_place_up").to_string()
@@ -297,7 +299,8 @@ pub fn SidebarContextMenuHost() -> Element {
         return rsx! {};
     };
 
-    let path = data.path.clone();
+    let location = data.location.clone();
+    let Location::Local(path) = location.clone();
     let is_dir = data.kind.is_dir();
     let role = data.role;
 
@@ -361,9 +364,9 @@ pub fn SidebarContextMenuHost() -> Element {
     };
 
     let handle_toggle_bookmark = {
-        let path = path.clone();
+        let location = location.clone();
         move |_| {
-            crate::bookmarks::toggle_bookmark(&path);
+            crate::bookmarks::toggle_bookmark(location.clone());
             state.close_sidebar_context_menu();
         }
     };
@@ -371,7 +374,7 @@ pub fn SidebarContextMenuHost() -> Element {
     rsx! {
         SidebarContextMenu {
             position: data.position,
-            path: path.clone(),
+            location: location.clone(),
             kind: data.kind,
             role,
             on_close: move |_| state.close_sidebar_context_menu(),

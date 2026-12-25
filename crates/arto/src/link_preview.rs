@@ -9,6 +9,7 @@
 //! rendered is kept in memory for as long as the file and the preferences
 //! it was rendered with stay the same. Nothing is written to disk.
 
+use arto_types::Location;
 use std::collections::VecDeque;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -108,12 +109,13 @@ impl PreviewCache {
     }
 }
 
-/// The document `link` (as written in `current_file`) points at, rendered
-/// for a preview.
-pub async fn preview(current_file: PathBuf, link: String) -> Result<Arc<String>, Unavailable> {
+/// The document `link` (as written in `current`) points at, rendered for a
+/// preview.
+pub async fn preview(current: Location, link: String) -> Result<Arc<String>, Unavailable> {
     let (path, _fragment) = split_link_fragment(&link);
-    let target = resolve_document_link(&current_file, path).ok_or(Unavailable::Unresolved)?;
+    let target = resolve_document_link(&current, path).ok_or(Unavailable::Unresolved)?;
     let options = markdown::preview_options();
+    let Location::Local(target) = target;
     tokio::task::spawn_blocking(move || load(&target, &options, &CACHE))
         .await
         .map_err(|error| Unavailable::Unreadable(error.to_string()))?
@@ -353,7 +355,11 @@ mod tests {
     async fn a_link_that_names_no_file_has_no_preview() {
         let dir = TempDir::new().unwrap();
 
-        let result = preview(dir.path().join("doc.md"), "gone.md#part".to_string()).await;
+        let result = preview(
+            Location::from(dir.path().join("doc.md")),
+            "gone.md#part".to_string(),
+        )
+        .await;
 
         assert!(matches!(result, Err(Unavailable::Unresolved)), "{result:?}");
     }

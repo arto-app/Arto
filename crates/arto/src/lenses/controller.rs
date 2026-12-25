@@ -17,6 +17,7 @@ use crate::markdown;
 use crate::state::AppState;
 use crate::utils::task::spawn_detached_task;
 use arto_config::{says_nothing, usable_lenses, Lens, LensDisplay, LensUnit};
+use arto_types::Location;
 use dioxus::core::Task;
 use dioxus::prelude::*;
 use page::*;
@@ -24,7 +25,6 @@ use parking_lot::Mutex;
 use policy::*;
 use rust_i18n::t;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
@@ -162,15 +162,15 @@ pub(crate) fn hide(state: AppState) {
 /// the lens out of the window: the document no longer opens with it, and it
 /// asks afresh when it is opened again.
 pub(crate) fn forget(state: AppState, token: u64) {
-    let Some((path, lens_id, scope)) = with_run(state, token, |run| {
-        (run.path.clone(), run.lens_id.clone(), run.scope)
+    let Some((document, lens_id, scope)) = with_run(state, token, |run| {
+        (run.location.clone(), run.lens_id.clone(), run.scope)
     }) else {
         return;
     };
     dismiss(state, token);
     if scope == Scope::Document {
         if let Some(store) = STORE.as_ref() {
-            store.delete(&path, &lens_id);
+            store.delete(&document, &lens_id);
         }
     }
 }
@@ -178,9 +178,9 @@ pub(crate) fn forget(state: AppState, token: u64) {
 /// Note whether the document shows the run `token`'s answer, for the next
 /// time it is opened.
 fn remember(state: AppState, token: u64) {
-    let Some((path, lens_id, scope, applied)) = with_run(state, token, |run| {
+    let Some((document, lens_id, scope, applied)) = with_run(state, token, |run| {
         (
-            run.path.clone(),
+            run.location.clone(),
             run.lens_id.clone(),
             run.scope,
             run.applied,
@@ -189,7 +189,7 @@ fn remember(state: AppState, token: u64) {
         return;
     };
     if let (Scope::Document, Some(store)) = (scope, STORE.as_ref()) {
-        store.remember(&path, &lens_id, applied);
+        store.remember(&document, &lens_id, applied);
     }
 }
 
@@ -251,7 +251,7 @@ fn open_run(
         label: lens.label.clone(),
         display: lens.display,
         scope,
-        path: source.path.clone(),
+        location: source.location.clone(),
         generation: source.generation,
         token,
         total: 0,
@@ -404,7 +404,7 @@ pub(crate) fn follow_rerender(state: AppState) {
         .into_iter()
         .map(|run| run.lens_id)
         .collect();
-    for lens in store.remembered(&rendered.path) {
+    for lens in store.remembered(&rendered.location) {
         if !open.contains(&lens.id) {
             start_with(
                 state,
@@ -459,7 +459,9 @@ fn is_current(state: AppState, token: u64, generation: u64) -> bool {
 fn runner(lens: &Lens, source: &RenderedSource) -> Runner {
     Runner {
         invocation: Arc::new(agent::invocation(lens)),
-        cwd: source.path.parent().map(Into::into),
+        cwd: match &source.location {
+            Location::Local(path) => path.parent().map(Into::into),
+        },
         timeout: Duration::from_secs(lens.timeout_seconds),
         concurrency: lens.concurrency,
     }
@@ -490,19 +492,19 @@ impl Run<'_> {
     }
 
     fn render(&self, markdown: &str) -> Result<String, String> {
-        render(markdown, &self.source.path)
+        render(markdown, &self.source.location)
     }
 
     /// Render `answers` off the thread the window runs on: answers kept on
     /// disk come back all at once as a document opens, and rendering a
     /// page's worth of them there would hold the document up.
     async fn render_all(&self, answers: Vec<String>) -> Vec<Result<String, String>> {
-        let path = self.source.path.clone();
+        let document = self.source.location.clone();
         let count = answers.len();
         tokio::task::spawn_blocking(move || {
             answers
                 .iter()
-                .map(|answer| render(answer, &path))
+                .map(|answer| render(answer, &document))
                 .collect::<Vec<_>>()
         })
         .await
@@ -525,7 +527,8 @@ impl Run<'_> {
     }
 }
 
-fn render(markdown: &str, path: &Path) -> Result<String, String> {
+fn render(markdown: &str, document: &Location) -> Result<String, String> {
+    let Location::Local(path) = document;
     markdown::render_detached(markdown, path)
         .map_err(|error| t!("lenses.errors.render", reason = error).into_owned())
 }
@@ -541,7 +544,7 @@ struct Kept {
     before: Record,
     next: Record,
     written: Record,
-    document: std::path::PathBuf,
+    document: Location,
     lens_id: String,
     /// Whether what is answered goes to disk. A run over one block does
     /// not: its places are counted among its own targets, not the
@@ -558,7 +561,7 @@ impl Kept {
             before: Record::default(),
             next: Record::default(),
             written: Record::default(),
-            document: run.source.path.clone(),
+            document: run.source.location.clone(),
             lens_id: run.lens.id.clone(),
             keeps: false,
         }
@@ -567,7 +570,7 @@ impl Kept {
     /// Read what the lens answered before, off the thread the window runs
     /// on: a translation of a long document is a large file.
     async fn load(run: &Run<'_>) -> Self {
-        let document = run.source.path.clone();
+        let document = run.source.location.clone();
         let lens_id = run.lens.id.clone();
         let before = {
             let (document, lens_id) = (document.clone(), lens_id.clone());
@@ -633,7 +636,7 @@ async fn per_block(run: Run<'_>, scope: Scope) {
     };
     let jobs = {
         let text = Arc::clone(&run.source.source);
-        job::per_block(run.lens, &run.source.path, &blocks, move |block| {
+        job::per_block(run.lens, &run.source.location, &blocks, move |block| {
             markdown::block_content(&*text, block.kind, &block.range, block.until)
         })
     };
@@ -796,7 +799,13 @@ async fn on_block(run: Run<'_>) {
     let Some(text) = arto_markdown::source_text(&run.source.source, &range) else {
         return;
     };
-    let job = job::whole(run.lens, &run.source.path, &text, Some(range), &first.id);
+    let job = job::whole(
+        run.lens,
+        &run.source.location,
+        &text,
+        Some(range),
+        &first.id,
+    );
     run.update(|lens_run| lens_run.total = 1);
     eval_call("markPending", &[json(&run.token), json(&[&job.id])]);
 
@@ -835,7 +844,7 @@ async fn on_document(run: Run<'_>) {
         1
     };
     run.update(|lens_run| lens_run.total = total);
-    let job = job::whole(run.lens, &run.source.path, &run.source.source, None, "");
+    let job = job::whole(run.lens, &run.source.location, &run.source.source, None, "");
     let mut kept = Kept::load(&run).await;
     let found = found(
         &kept.before,
@@ -976,7 +985,7 @@ fn page_block_jobs(run: &Run, blocks: &[PageBlock]) -> Vec<Job> {
             let text = arto_markdown::source_text(&run.source.source, &range)?;
             Some(job::whole(
                 run.lens,
-                &run.source.path,
+                &run.source.location,
                 &text,
                 Some(range),
                 &index.to_string(),

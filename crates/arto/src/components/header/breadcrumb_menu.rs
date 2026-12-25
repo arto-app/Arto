@@ -1,3 +1,4 @@
+use arto_types::Location;
 use std::path::Path;
 
 use crate::components::popover::Popover;
@@ -39,13 +40,14 @@ pub fn Breadcrumb(label: String) -> Element {
     let _ = state.visits_revision.read();
 
     let now = chrono::Local::now();
-    let current = state.current_file();
+    let current = state.current_location();
     // The folders between the root the document was reached through and the
     // document itself. It truncates from the left, so what survives at any
     // width is the part nearest the name.
     let prefix = current
-        .as_deref()
-        .and_then(|file| {
+        .as_ref()
+        .and_then(|location| {
+            let Location::Local(file) = location;
             let sidebar = state.sidebar.read();
             let root = sidebar.roots.covering(file)?;
             let parent = file.parent()?;
@@ -58,7 +60,7 @@ pub fn Breadcrumb(label: String) -> Element {
             .items
             .iter()
             // What is on screen is not somewhere to go back to.
-            .filter(|visit| current.as_deref() != Some(visit.path.as_path()))
+            .filter(|visit| current.as_ref() != Some(&visit.location))
             .take(MAX_ROWS)
             .cloned()
             .collect()
@@ -106,20 +108,20 @@ pub fn Breadcrumb(label: String) -> Element {
                                 // on two days is a row under each, and two
                                 // siblings with one key are one row to the
                                 // renderer.
-                                key: "{visit.at}:{visit.path.display()}",
+                                key: "{visit.at}:{visit.location}",
                                 class: "breadcrumb-row",
-                                title: "{visit.path.display()}",
+                                title: "{visit.location}",
                                 onclick: {
-                                    let path = visit.path.clone();
+                                    let location = visit.location.clone();
                                     move |_| {
-                                        state.open_file(&path);
+                                        state.open_file(location.clone());
                                         is_open.set(false);
                                     }
                                 },
                                 Icon { name: IconName::File, size: 14 }
                                 span {
                                     class: "breadcrumb-row-name",
-                                    DocumentName { path: visit.path.clone() }
+                                    DocumentName { location: visit.location.clone() }
                                 }
                                 span {
                                     class: "breadcrumb-row-when",

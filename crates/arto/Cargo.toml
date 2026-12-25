@@ -32,6 +32,7 @@ arto-mcp.workspace = true
 arto-keybindings.workspace = true
 arto-markdown.workspace = true
 arto-page.workspace = true
+arto-types.workspace = true
 base64.workspace = true
 dark-light = "3.0.0"
 chrono = { version = "0.4", features = ["serde"] }
