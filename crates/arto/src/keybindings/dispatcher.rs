@@ -195,6 +195,7 @@ pub fn dispatch_action(action: &Action, mut state: AppState) {
         Action::FilePreferences => state.open_preferences(),
         Action::FileRevealInFinder => reveal_current_in_finder(&state),
         Action::FilePrint => print_current(&state),
+        Action::FileExportPdf => export_current_as_pdf(&state),
 
         Action::AppAbout => open_about(&mut state),
         Action::AppQuit => close_window(),
