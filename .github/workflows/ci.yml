@@ -217,9 +217,11 @@ jobs:
       - uses: nicknovitski/nix-develop@v1
         with:
           arguments: .#cross
+      # Cached build scripts are linked against the devShell's glibc by its
+      # store path, so they cannot run once flake.lock moves nixpkgs.
       - uses: Swatinem/rust-cache@v2
         with:
-          key: darwin-cross
+          key: darwin-cross-${{ hashFiles('flake.lock') }}
       - run: just darwin
 
   # Evaluate every flake output without building. Catches a source fileset
