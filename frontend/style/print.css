@@ -13,11 +13,13 @@
      Hide application chrome
      ---------------------------------------- */
 
-  /* Sidebars, hover triggers, overlays, context menus, drag/shortcut
-     overlays — everything that is a sibling of the main area */
-  .app-container > :not(.main-area),
-  /* The header — everything in the main area except the document itself */
-  .main-area > :not(.content),
+  /* Everything in the window that neither holds the document nor is part of
+     it. Told by the document rather than by a list of the boxes around it: a
+     box added between them would otherwise be hidden with the document inside,
+     and the paper come out blank. A document may hold HTML with these classes
+     in it, so nothing inside it is ever matched. */
+  .app-container > :not(:has(.content)):not(.content *),
+  .app-container :has(.content) > :not(:has(.content)):not(.content):not(.content *),
   /* Floating helpers rendered outside the app container */
   .action-feedback,
   .markdown-viewer > [data-arto-change-marks],
@@ -62,7 +64,7 @@
   }
 
   .app-container,
-  .main-area,
+  .app-container :has(.content):not(.content *),
   .content {
     display: block !important;
     height: auto !important;
@@ -94,6 +96,23 @@
   .markdown-body {
     background: #ffffff !important;
     color: #1f2328 !important;
+  }
+
+  /* An exported PDF is read on a screen, so it keeps the reader's theme. The
+     same colour is painted into the margins afterwards, which no page can
+     reach. The root has to paint it here all the same: WebKit lays a canvas of
+     its own, in no theme's colour, under a root that paints nothing. */
+  html[data-arto-pdf] {
+    background: var(--bg-color) !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  html[data-arto-pdf] body,
+  html[data-arto-pdf] .markdown-viewer,
+  html[data-arto-pdf] .markdown-body {
+    background: transparent !important;
+    color: var(--text-color) !important;
   }
 
   /* WebKit skips CSS backgrounds when printing by default; force them
@@ -149,12 +168,15 @@
 
   .markdown-body pre > code {
     overflow: visible !important;
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere;
   }
 
   /* Primer's Markdown stylesheet renders tables as scrollable blocks; restore
      real table layout so columns compress to the page width */
   .markdown-body table {
     display: table !important;
+    border-collapse: collapse;
     width: auto !important;
     max-width: 100% !important;
     overflow: visible !important;
@@ -181,5 +203,21 @@
   .markdown-body h6 {
     break-after: avoid;
     page-break-after: avoid;
+  }
+
+  /* WebKit ignores `break-after` on them. It does keep a block whole, so each
+     heading opens with an empty one tall enough for the heading and the first
+     lines under it, taking up no room of its own. */
+  .markdown-body h1::before,
+  .markdown-body h2::before,
+  .markdown-body h3::before,
+  .markdown-body h4::before,
+  .markdown-body h5::before,
+  .markdown-body h6::before {
+    content: "";
+    display: block;
+    height: 4em;
+    margin-bottom: -4em;
+    break-inside: avoid;
   }
 }

@@ -31,6 +31,7 @@ commands:
     preferences: "Preferences…"
     reveal_in_finder: "Reveal in Finder"
     print: "Print…"
+    export_pdf: "Export as PDF…"
   app:
     about: "About Arto"
     quit: "Quit Arto"

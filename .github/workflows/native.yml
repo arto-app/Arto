@@ -1,0 +1,38 @@
+name: Native verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [blacksmith-6vcpu-macos-15, blacksmith-4vcpu-windows-2025]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-toolchain
+        with:
+          tools: cargo-nextest
+      - uses: Swatinem/rust-cache@v2
+      - run: just frontend::setup frontend::assets
+      - run: just arto::fmt-check arto::check arto::test-ci
+
+  bundle:
+    uses: ./.github/workflows/bundle.yml
+    with:
+      targets: '["macos","windows","windows-arm64"]'
