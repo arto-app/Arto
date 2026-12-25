@@ -54,7 +54,7 @@ pub fn RecentFace() -> Element {
     // Read so a recorded visit redraws the list; the numbers say nothing.
     let _ = revision();
     let _ = state.visits_revision.read();
-    let current = state.current_file();
+    let current = state.current_location();
     let cursor = if *state.focused_panel.read() == FocusedPanel::Panel {
         state.panel_cursor.read().clone()
     } else {
@@ -105,24 +105,24 @@ pub fn RecentFace() -> Element {
                                         // list like any other, and saying so
                                         // is what makes the rest of the list
                                         // read as "before this one".
-                                        class: if current.as_deref() == Some(visit.path.as_path()) { "active" },
+                                        class: if current.as_ref() == Some(&visit.location) { "active" },
                                         // The day as well as the path: the
                                         // same document under two days is two
                                         // rows, and the cursor is on one of
                                         // them.
                                         class: if cursor.as_ref().is_some_and(|(group, at)| {
-                                            *group == Group::Day(bucket) && *at == visit.path
+                                            *group == Group::Day(bucket) && *at == visit.location
                                         }) { "keyboard-focused" },
                                         onclick: {
-                                            let path = visit.path.clone();
-                                            move |_| state.open_from_panel(&path)
+                                            let location = visit.location.clone();
+                                            move |_| state.open_from_panel(location.clone())
                                         },
                                         oncontextmenu: {
-                                            let path = visit.path.clone();
+                                            let location = visit.location.clone();
                                             move |evt: Event<MouseData>| {
                                                 open_row_context_menu(
                                                     state,
-                                                    &path,
+                                                    &location,
                                                     SidebarItemKind::File,
                                                     SidebarRowRole::Entry,
                                                     &evt,
@@ -136,7 +136,7 @@ pub fn RecentFace() -> Element {
                                         }
                                         span {
                                             class: "left-sidebar-tree-label",
-                                            DocumentName { path: visit.path.clone() }
+                                            DocumentName { location: visit.location.clone() }
                                         }
                                         span {
                                             class: "left-sidebar-row-when",
@@ -147,7 +147,7 @@ pub fn RecentFace() -> Element {
                                         // where the clock was: the row keeps
                                         // its width, and at rest it is a name.
                                         RowActions {
-                                            path: visit.path.clone(),
+                                            location: visit.location.clone(),
                                             forgettable: true,
                                         }
                                     }

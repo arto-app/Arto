@@ -86,16 +86,13 @@ pub fn Content() -> Element {
                 style: "{zoom_style}",
 
                 match content() {
-                    DocumentContent::File(file) => {
-                        rsx! { FileViewer { file } }
+                    DocumentContent::File(location) => {
+                        rsx! { FileViewer { location } }
                     },
-                    DocumentContent::FileError(file, error) => {
-                        let filename = file
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .map(str::to_string)
+                    DocumentContent::FileError(location, error) => {
+                        let filename = crate::sources::name(&location)
                             .unwrap_or_else(|| t!("content.unknown_file").to_string());
-                        let path = file.to_string_lossy().into_owned();
+                        let path = location.to_string();
                         rsx! { FileErrorView { filename, path, reason: error } }
                     },
                     // A window with nothing open shows what there is to

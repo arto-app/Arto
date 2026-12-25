@@ -1,8 +1,8 @@
 //! The control that stars a document, wherever a document is listed.
 
+use arto_types::Location;
 use dioxus::prelude::*;
 use rust_i18n::t;
-use std::path::PathBuf;
 
 use crate::bookmarks::{toggle_bookmark, BOOKMARKS};
 use crate::components::icon::{Icon, IconName};
@@ -10,15 +10,15 @@ use crate::components::icon::{Icon, IconName};
 /// Reusable bookmark toggle button
 #[component]
 pub fn BookmarkButton(
-    /// Path to bookmark/unbookmark
-    path: PathBuf,
+    /// The document to bookmark or unbookmark
+    location: Location,
     /// Icon size in pixels (default: 14)
     #[props(default = 14)]
     size: u32,
 ) -> Element {
     // Re-render trigger for bookmark changes from other windows/components.
     // When BOOKMARKS announces a change, toggling this signal causes a re-render,
-    // which re-evaluates `is_bookmarked` below with the current `path` prop.
+    // which re-evaluates `is_bookmarked` below with the current `location` prop.
     let mut bookmark_dirty = use_signal(|| false);
     use_future(move || async move {
         let mut rx = BOOKMARKS.subscribe();
@@ -27,19 +27,19 @@ pub fn BookmarkButton(
         }
     });
 
-    // Compute bookmark status from current path prop and current bookmarks.
+    // Compute bookmark status from current location prop and current bookmarks.
     // This is re-evaluated when:
-    // - `path` prop changes (component re-renders due to prop change)
+    // - `location` prop changes (component re-renders due to prop change)
     // - `bookmark_dirty` signal changes (bookmarks modified elsewhere)
     // Reading the signal here subscribes this component to its changes.
     let _ = *bookmark_dirty.read();
-    let is_bookmarked = BOOKMARKS.read().contains(&path);
+    let is_bookmarked = BOOKMARKS.read().contains(&location);
 
     let handle_click = {
-        let path = path.clone();
+        let location = location.clone();
         move |evt: Event<MouseData>| {
             evt.stop_propagation();
-            toggle_bookmark(&path);
+            toggle_bookmark(location.clone());
         }
     };
 

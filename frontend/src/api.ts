@@ -25,7 +25,7 @@ import * as taskTicks from "./task-ticks";
 import * as viewportQueue from "@arto-app/markdown/viewport-queue";
 import * as scrollAnchor from "./scroll-anchor";
 import * as stickyTableHead from "./sticky-table-head";
-import { preparePrint, restorePrint } from "./theme-switch";
+import { beginPdf, endPdf, preparePrint, restorePrint } from "./theme-switch";
 import type { ScrollAnchor } from "./scroll-anchor";
 
 /** What the runtime publishes on `window.Arto` for the host to call into. */
@@ -228,6 +228,9 @@ export interface ArtoApi {
     draw: () => Promise<void>;
     /** Restore the theme that was active before `prepare()`. */
     restore: () => void;
+    /** Draw everything for a PDF in the reader's theme; resolves to the colour behind it. */
+    beginPdf: typeof beginPdf;
+    endPdf: typeof endPdf;
   };
 }
 
@@ -393,6 +396,8 @@ export function createArtoApi(): ArtoApi {
       prepare: preparePrint,
       draw: () => viewportQueue.flush(),
       restore: restorePrint,
+      beginPdf,
+      endPdf,
     },
   };
 }

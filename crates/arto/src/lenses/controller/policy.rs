@@ -100,7 +100,7 @@ pub(super) enum Follow {
 /// Another document, or none, closes any lens: the reader went elsewhere,
 /// and a lens that followed would start runs nobody asked for.
 pub(super) fn following(run: &LensRun, rendered: Option<&RenderedSource>) -> Follow {
-    let Some(rendered) = rendered.filter(|rendered| rendered.path == run.path) else {
+    let Some(rendered) = rendered.filter(|rendered| rendered.location == run.location) else {
         return Follow::Close;
     };
     if rendered.generation == run.generation {
@@ -183,7 +183,7 @@ mod tests {
             label: "Lens".to_string(),
             display,
             scope,
-            path: rendered.path.clone(),
+            location: rendered.location.clone(),
             generation: rendered.generation,
             token: 1,
             total: 0,

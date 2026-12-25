@@ -14,7 +14,7 @@ pub(super) fn close_window() {
 }
 
 pub(super) fn reload(state: &mut AppState) {
-    state.reload_document();
+    state.reload_document_afresh();
 }
 
 pub(super) fn open_about(state: &mut AppState) {

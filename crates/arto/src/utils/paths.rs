@@ -12,6 +12,7 @@
 //! - **Filed under**: [`storage_key`]. The file a document's path leads to,
 //!   so a record kept about it is found again however it is reached.
 
+use arto_types::Location;
 use std::path::{Path, PathBuf};
 
 /// The folder a document sits in, shortened to its home-relative form.
@@ -129,11 +130,8 @@ fn lexically_normal(path: &Path) -> PathBuf {
 ///
 /// Unlike [`canonical_key`] the case is kept, because the key is written into
 /// the record and read back as a path.
-pub fn storage_key(document: &Path) -> String {
-    let real = document
-        .canonicalize()
-        .unwrap_or_else(|_| document.to_path_buf());
-    true_spelling(&real).to_string_lossy().into_owned()
+pub fn storage_key(document: &Location) -> String {
+    crate::sources::true_location(&crate::sources::canonical(document)).to_string()
 }
 
 /// A document as the lists name it: the folder it sits in, then its own name.
@@ -141,16 +139,9 @@ pub fn storage_key(document: &Path) -> String {
 /// `samples/README.md`. A bare file name cannot tell three README.md apart and
 /// a whole path does not fit a column, so every list that offers documents
 /// says exactly this much and keeps the path for the row's title.
-pub fn short_name(path: &Path) -> String {
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string());
-
-    match folder_name(path) {
-        folder if folder.is_empty() => name,
-        folder => format!("{folder}/{name}"),
-    }
+pub fn short_name(document: &Location) -> String {
+    let (folder, name) = split_name(document);
+    format!("{folder}{name}")
 }
 
 /// The same name in its two halves: the folder with its slash, and the file.
@@ -158,13 +149,10 @@ pub fn short_name(path: &Path) -> String {
 /// The folder is there to tell two documents of one name apart, and that is
 /// all it is there for, so a list draws it a step quieter than the name it
 /// qualifies. Splitting is this function's job rather than each list's.
-pub fn split_name(path: &Path) -> (String, String) {
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string());
+pub fn split_name(document: &Location) -> (String, String) {
+    let name = crate::sources::name(document).unwrap_or_else(|| document.to_string());
 
-    match folder_name(path) {
+    match folder_name(document) {
         folder if folder.is_empty() => (String::new(), name),
         folder => (format!("{folder}/"), name),
     }
@@ -175,10 +163,9 @@ pub fn split_name(path: &Path) -> (String, String) {
 /// What a narrow column can afford: `daily.md` beside `notes` says which of
 /// the three `daily.md`s this is, where the whole path would be the row and
 /// leave no room for the name. The path itself is a tooltip away.
-fn folder_name(path: &Path) -> String {
-    path.parent()
-        .and_then(|parent| parent.file_name())
-        .map(|name| name.to_string_lossy().into_owned())
+fn folder_name(document: &Location) -> String {
+    crate::sources::parent(document)
+        .and_then(|parent| crate::sources::name(&parent))
         .unwrap_or_default()
 }
 
@@ -245,7 +232,7 @@ mod tests {
         std::os::unix::fs::symlink(root.join("notes.md"), root.join("link.md")).unwrap();
 
         assert_eq!(
-            storage_key(&root.join("link.md")),
+            storage_key(&Location::from(root.join("link.md"))),
             root.join("notes.md").to_string_lossy()
         );
     }
@@ -258,14 +245,33 @@ mod tests {
         std::fs::write(root.join("Notes.md"), "").unwrap();
 
         assert_eq!(
-            storage_key(&root.join("notes.md")),
+            storage_key(&Location::from(root.join("notes.md"))),
             root.join("Notes.md").to_string_lossy()
+        );
+    }
+
+    /// The key is what the records on disk are filed under, so for a file it
+    /// is the bytes it always was: the canonical path, as the filesystem
+    /// spells it.
+    #[test]
+    fn storage_key_of_a_file_is_its_true_canonical_path() {
+        let temp = tempfile::TempDir::new().unwrap();
+        let file = temp.path().join("notes.md");
+        std::fs::write(&file, "").unwrap();
+        let real = file.canonicalize().unwrap();
+
+        assert_eq!(
+            storage_key(&Location::from(file)),
+            true_spelling(&real).to_string_lossy().into_owned()
         );
     }
 
     #[test]
     fn storage_key_of_a_missing_file_is_its_path() {
-        assert_eq!(storage_key(&p("/nowhere/at/all.md")), "/nowhere/at/all.md");
+        assert_eq!(
+            storage_key(&Location::from(p("/nowhere/at/all.md"))),
+            "/nowhere/at/all.md"
+        );
     }
 
     #[test]
@@ -291,7 +297,7 @@ mod tests {
     #[test]
     fn a_document_is_named_by_its_folder_and_itself() {
         assert_eq!(
-            short_name(&PathBuf::from("/a/b/samples/README.md")),
+            short_name(&Location::from(p("/a/b/samples/README.md"))),
             "samples/README.md".to_string()
         );
     }
@@ -299,31 +305,31 @@ mod tests {
     #[test]
     fn a_document_with_no_folder_is_named_by_itself() {
         assert_eq!(
-            short_name(&PathBuf::from("/README.md")),
+            short_name(&Location::from(p("/README.md"))),
             "README.md".to_string()
         );
     }
 
     #[test]
     fn the_two_halves_join_back_into_the_name() {
-        let path = PathBuf::from("/a/samples/README.md");
-        let (folder, name) = split_name(&path);
+        let document = Location::from(p("/a/samples/README.md"));
+        let (folder, name) = split_name(&document);
         assert_eq!(folder, "samples/".to_string());
         assert_eq!(name, "README.md".to_string());
-        assert_eq!(format!("{folder}{name}"), short_name(&path));
+        assert_eq!(format!("{folder}{name}"), short_name(&document));
     }
 
     #[test]
     fn a_folder_is_named_by_its_last_component() {
         assert_eq!(
-            folder_name(&PathBuf::from("/a/b/notes/daily.md")),
+            folder_name(&Location::from(p("/a/b/notes/daily.md"))),
             "notes".to_string()
         );
     }
 
     #[test]
     fn a_document_at_the_root_has_no_folder_name() {
-        assert_eq!(folder_name(&PathBuf::from("/daily.md")), String::new());
+        assert_eq!(folder_name(&Location::from(p("/daily.md"))), String::new());
     }
 
     #[test]

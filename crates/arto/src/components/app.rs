@@ -80,8 +80,8 @@ pub fn App(
         // A document a window is born with — from the command line, from the
         // Finder, from "Open in New Window" — was read just as much as one
         // opened later, and the history is the list of what has been read.
-        if let Some(file) = document.file() {
-            crate::visits::record_visit(file);
+        if let Some(location) = document.location() {
+            crate::visits::record_visit(location.clone());
         }
         app_state.document.set(document);
         app_state.content_full_width.set(content_full_width);
@@ -240,8 +240,11 @@ pub fn App(
         crate::ipc::report_window_state(window().id());
     });
 
-    // Keep the window title on the document being read
+    // Keep the window title on the document being read, under the name its
+    // source may learn only after it is open.
+    let names_learned = crate::components::document_name::use_names_learned();
     use_effect(move || {
+        let _ = names_learned();
         let title =
             crate::utils::window_title::generate_window_title(&state.document.read().content);
         window().set_title(&title);

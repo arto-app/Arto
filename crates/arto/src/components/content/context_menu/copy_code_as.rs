@@ -11,13 +11,15 @@ use crate::components::icon::IconName;
 pub(super) fn CopyCodeAsSubmenu(
     code_content: String,
     current_file: Option<PathBuf>,
+    /// The source the page was rendered from.
+    source: Option<std::sync::Arc<str>>,
     /// Block-level source line range (for Markdown and Path with Range)
     block_source_line: Option<u32>,
     block_source_line_end: Option<u32>,
     on_close: EventHandler<()>,
 ) -> Element {
     let has_markdown =
-        current_file.is_some() && block_source_line.is_some() && block_source_line_end.is_some();
+        source.is_some() && block_source_line.is_some() && block_source_line_end.is_some();
 
     let block_path_with_range = build_path_with_range(
         current_file.as_ref(),
@@ -48,13 +50,13 @@ pub(super) fn CopyCodeAsSubmenu(
                     label: "Markdown",
                     icon: Some(IconName::Markdown),
                     on_click: {
-                        let file = current_file.clone().unwrap();
+                        let source = source.clone().unwrap();
                         let start = block_source_line.unwrap();
                         let end = block_source_line_end.unwrap();
                         move |_| {
                             // Extract whole block source (no selected_text)
                             super::copy_markdown_source_direct(
-                                file.clone(),
+                                source.clone(),
                                 start,
                                 end,
                                 String::new(),

@@ -1,17 +1,17 @@
 use crate::scroll_anchor::ScrollAnchor;
-use std::path::{Path, PathBuf};
+use arto_types::Location;
 
 /// A single entry in the navigation history
 #[derive(Debug, Clone, PartialEq)]
 pub struct HistoryEntry {
-    pub path: PathBuf,
+    pub location: Location,
     pub scroll_anchor: ScrollAnchor,
 }
 
 impl HistoryEntry {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
+    pub fn new(location: impl Into<Location>) -> Self {
         Self {
-            path: path.into(),
+            location: location.into(),
             scroll_anchor: ScrollAnchor::TOP,
         }
     }
@@ -41,24 +41,24 @@ impl HistoryManager {
 
     /// Push a new file to the history
     /// Clears forward history if not at the end
-    pub fn push(&mut self, path: impl Into<PathBuf>) {
-        let path = path.into();
+    pub fn push(&mut self, location: impl Into<Location>) {
+        let location = location.into();
         // Don't add duplicate if it's the same as current
-        if let Some(current) = self.current_path() {
-            if current == path {
+        if let Some(current) = self.current_location() {
+            if *current == location {
                 return;
             }
         }
 
         if self.history.is_empty() {
             // First item
-            self.history.push(HistoryEntry::new(path));
+            self.history.push(HistoryEntry::new(location));
             self.current_index = 0;
         } else {
             // Remove all items after current index (forward history)
             self.history.truncate(self.current_index + 1);
             // Add new path
-            self.history.push(HistoryEntry::new(path));
+            self.history.push(HistoryEntry::new(location));
             self.current_index += 1;
         }
     }
@@ -103,9 +103,9 @@ impl HistoryManager {
         self.history.get(self.current_index)
     }
 
-    /// Get the current file path (convenience method)
-    pub fn current_path(&self) -> Option<&Path> {
-        self.current().map(|entry| entry.path.as_path())
+    /// Where the current entry is (convenience method)
+    pub fn current_location(&self) -> Option<&Location> {
+        self.current().map(|entry| &entry.location)
     }
 
     /// Get the history length
@@ -124,12 +124,17 @@ impl HistoryManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+
+    fn local(path: &str) -> Location {
+        Location::from(Path::new(path))
+    }
 
     #[test]
     fn test_new_history_manager() {
         let manager = HistoryManager::new();
         assert!(manager.is_empty());
-        assert_eq!(manager.current_path(), None);
+        assert_eq!(manager.current_location(), None);
         assert!(!manager.can_go_back());
         assert!(!manager.can_go_forward());
     }
@@ -137,11 +142,11 @@ mod tests {
     #[test]
     fn test_push_first_item() {
         let mut manager = HistoryManager::new();
-        let path = Path::new("/test/file1.md");
-        manager.push(path);
+        let path = local("/test/file1.md");
+        manager.push(path.clone());
 
         assert_eq!(manager.len(), 1);
-        assert_eq!(manager.current_path(), Some(path));
+        assert_eq!(manager.current_location(), Some(&path));
         assert!(!manager.can_go_back());
         assert!(!manager.can_go_forward());
     }
@@ -149,16 +154,16 @@ mod tests {
     #[test]
     fn test_push_multiple_items() {
         let mut manager = HistoryManager::new();
-        let path1 = Path::new("/test/file1.md");
-        let path2 = Path::new("/test/file2.md");
-        let path3 = Path::new("/test/file3.md");
+        let path1 = local("/test/file1.md");
+        let path2 = local("/test/file2.md");
+        let path3 = local("/test/file3.md");
 
-        manager.push(path1);
-        manager.push(path2);
-        manager.push(path3);
+        manager.push(path1.clone());
+        manager.push(path2.clone());
+        manager.push(path3.clone());
 
         assert_eq!(manager.len(), 3);
-        assert_eq!(manager.current_path(), Some(path3));
+        assert_eq!(manager.current_location(), Some(&path3));
         assert!(manager.can_go_back());
         assert!(!manager.can_go_forward());
     }
@@ -166,15 +171,15 @@ mod tests {
     #[test]
     fn test_go_back() {
         let mut manager = HistoryManager::new();
-        let path1 = Path::new("/test/file1.md");
-        let path2 = Path::new("/test/file2.md");
+        let path1 = local("/test/file1.md");
+        let path2 = local("/test/file2.md");
 
-        manager.push(path1);
-        manager.push(path2);
+        manager.push(path1.clone());
+        manager.push(path2.clone());
 
         let back = manager.go_back();
-        assert_eq!(back.map(|e| e.path.as_path()), Some(path1));
-        assert_eq!(manager.current_path(), Some(path1));
+        assert_eq!(back.map(|e| &e.location), Some(&path1));
+        assert_eq!(manager.current_location(), Some(&path1));
         assert!(!manager.can_go_back());
         assert!(manager.can_go_forward());
     }
@@ -182,16 +187,16 @@ mod tests {
     #[test]
     fn test_go_forward() {
         let mut manager = HistoryManager::new();
-        let path1 = Path::new("/test/file1.md");
-        let path2 = Path::new("/test/file2.md");
+        let path1 = local("/test/file1.md");
+        let path2 = local("/test/file2.md");
 
-        manager.push(path1);
-        manager.push(path2);
+        manager.push(path1.clone());
+        manager.push(path2.clone());
         manager.go_back();
 
         let forward = manager.go_forward();
-        assert_eq!(forward.map(|e| e.path.as_path()), Some(path2));
-        assert_eq!(manager.current_path(), Some(path2));
+        assert_eq!(forward.map(|e| &e.location), Some(&path2));
+        assert_eq!(manager.current_location(), Some(&path2));
         assert!(manager.can_go_back());
         assert!(!manager.can_go_forward());
     }
@@ -199,19 +204,19 @@ mod tests {
     #[test]
     fn test_push_clears_forward_history() {
         let mut manager = HistoryManager::new();
-        let path1 = Path::new("/test/file1.md");
-        let path2 = Path::new("/test/file2.md");
-        let path3 = Path::new("/test/file3.md");
+        let path1 = local("/test/file1.md");
+        let path2 = local("/test/file2.md");
+        let path3 = local("/test/file3.md");
 
-        manager.push(path1);
-        manager.push(path2);
+        manager.push(path1.clone());
+        manager.push(path2.clone());
         manager.go_back();
 
         // Now push a new path, should clear file2 from history
-        manager.push(path3);
+        manager.push(path3.clone());
 
         assert_eq!(manager.len(), 2);
-        assert_eq!(manager.current_path(), Some(path3));
+        assert_eq!(manager.current_location(), Some(&path3));
         assert!(manager.can_go_back());
         assert!(!manager.can_go_forward());
     }
@@ -219,7 +224,7 @@ mod tests {
     #[test]
     fn test_push_duplicate_does_nothing() {
         let mut manager = HistoryManager::new();
-        let path = PathBuf::from("/test/file1.md");
+        let path = local("/test/file1.md");
 
         manager.push(path.clone());
         manager.push(path.clone());
@@ -238,7 +243,7 @@ mod tests {
     #[test]
     fn test_scroll_anchor_saved() {
         let mut manager = HistoryManager::new();
-        manager.push("/test/file1.md");
+        manager.push(local("/test/file1.md"));
         manager.save_scroll_anchor(anchor(500));
 
         assert_eq!(manager.current().unwrap().scroll_anchor, anchor(500));
@@ -247,9 +252,9 @@ mod tests {
     #[test]
     fn test_scroll_anchor_preserved_on_back() {
         let mut manager = HistoryManager::new();
-        manager.push("/test/file1.md");
+        manager.push(local("/test/file1.md"));
         manager.save_scroll_anchor(anchor(100));
-        manager.push("/test/file2.md");
+        manager.push(local("/test/file2.md"));
         manager.save_scroll_anchor(anchor(200));
 
         let back = manager.go_back().unwrap();
@@ -259,7 +264,7 @@ mod tests {
     #[test]
     fn a_new_entry_starts_at_the_top() {
         let mut manager = HistoryManager::new();
-        manager.push("/test/file1.md");
+        manager.push(local("/test/file1.md"));
 
         assert_eq!(manager.current().unwrap().scroll_anchor, ScrollAnchor::TOP);
     }

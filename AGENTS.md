@@ -50,11 +50,13 @@ documentation's links and the workflow files. CI runs the same recipes.
 | --- | --- |
 | `crates/arto/` | The desktop app (Dioxus). Windows, the panel and its faces, menus, IPC client/server |
 | `crates/arto-config/` | `config.json` types and file I/O (no globals) |
+| `crates/arto-driver/` | The protocol a driver speaks to bring a mounted source's documents in: its messages, Arto's client and the driver's server |
+| `crates/arto-driver-slite/` | `arto-driver-slite`: the driver that brings a Slite workspace into Arto, read only |
 | `crates/arto-keybindings/` | Keybinding parsing and defaults |
 | `crates/arto-lsp/` | The wire protocol: JSON-RPC 2.0 in LSP framing, and the socket it runs on |
 | `crates/arto-mcp/` | `arto mcp`: an MCP server over the wire protocol, for agents |
 | `crates/arto-page/` | Standalone page renderer: `arto page` CLI and the Quick Look static library |
-| `crates/arto-types/` | Values `config.json` and the wire protocol both carry (`Theme`, `FileOpenBehavior`) |
+| `crates/arto-types/` | Values `config.json`, the wire protocol and the app's own lists carry (`Theme`, `FileOpenBehavior`, `Location`) |
 | `frontend/` | TypeScript and CSS bundled into each crate's `assets/frontend/` by Vite, drawing documents with the released `@arto-app/markdown` |
 | `samples/` | Rendering samples; their HTML is snapshot-tested in `arto-page` as the app's record of the renderer it depends on |
 | `schemas/` | JSON Schema of `config.json`, generated from `arto-config` and kept in step by its tests |
@@ -112,6 +114,8 @@ they stay as they are.
 | --- | --- |
 | `arto` | `crates/arto/` |
 | `config` | `crates/arto-config/` |
+| `driver` | `crates/arto-driver/` |
+| `driver-slite` | `crates/arto-driver-slite/` |
 | `keybindings` | `crates/arto-keybindings/` |
 | `lsp` | `crates/arto-lsp/` |
 | `mcp` | `crates/arto-mcp/` |

@@ -5,8 +5,6 @@
 //! [`AppState::visible_chrome`]. None of the reader's choices is written, and
 //! leaving brings every one of them back as it was.
 
-use std::path::Path;
-
 use dioxus::prelude::*;
 
 use crate::state::{AppState, FocusedPanel};
@@ -28,7 +26,7 @@ impl AppState {
         if on {
             self.focus_content();
             self.close_sidebar_context_menu();
-            let document = self.document.read().file().map(Path::to_path_buf);
+            let document = self.document.read().location().cloned();
             self.focus_document.set(document);
         }
         self.focus_mode.set(on);
@@ -52,7 +50,8 @@ impl AppState {
     /// reading.
     pub fn settle_focus_mode(&mut self) {
         let document = self.document.read();
-        let same = !document.is_empty() && document.file() == self.focus_document.peek().as_deref();
+        let same =
+            !document.is_empty() && document.location() == self.focus_document.peek().as_ref();
         drop(document);
         if !same {
             self.exit_focus_mode();
@@ -65,7 +64,7 @@ impl AppState {
     /// then: when focus mode ends because another document was opened, the
     /// place still held is the last document's, and the new one has its own.
     pub fn focus_mode_document_is_current(&self) -> bool {
-        self.document.peek().file() == self.focus_document.peek().as_deref()
+        self.document.peek().location() == self.focus_document.peek().as_ref()
     }
 
     /// Whether the chrome beside the document is put away.
@@ -120,7 +119,9 @@ mod tests {
         dom.rebuild_in_place();
         dom.in_scope(ScopeId::APP, || {
             let mut state = AppState::default();
-            state.document.set(Document::new("/tmp/focus.md"));
+            state
+                .document
+                .set(Document::new(std::path::Path::new("/tmp/focus.md")));
             // Wide enough for everything beside the page at any configured
             // minimum width.
             state.size.set(LogicalSize::new(4000, 1000));
@@ -196,7 +197,7 @@ mod tests {
                 .set(Some(SidebarContextMenuData::new(
                     (10, 10),
                     (1000, 800),
-                    "/tmp/focus.md".into(),
+                    std::path::PathBuf::from("/tmp/focus.md"),
                     SidebarItemKind::File,
                     SidebarRowRole::Entry,
                 )));
@@ -214,7 +215,9 @@ mod tests {
             state.document.set(Document::default());
 
             state.settle_focus_mode();
-            state.document.set(Document::new("/tmp/next.md"));
+            state
+                .document
+                .set(Document::new(std::path::Path::new("/tmp/next.md")));
 
             assert!(!state.focusing());
         });
@@ -224,7 +227,9 @@ mod tests {
     fn going_to_another_document_ends_focus_mode() {
         with_state(|mut state| {
             state.toggle_focus_mode();
-            state.document.set(Document::new("/tmp/next.md"));
+            state
+                .document
+                .set(Document::new(std::path::Path::new("/tmp/next.md")));
 
             state.settle_focus_mode();
 
@@ -237,7 +242,9 @@ mod tests {
         with_state(|mut state| {
             state.toggle_focus_mode();
             // A reload from disk sets the same document again.
-            state.document.set(Document::new("/tmp/focus.md"));
+            state
+                .document
+                .set(Document::new(std::path::Path::new("/tmp/focus.md")));
 
             state.settle_focus_mode();
 
@@ -251,7 +258,9 @@ mod tests {
             state.toggle_focus_mode();
             assert!(state.focus_mode_document_is_current());
 
-            state.document.set(Document::new("/tmp/next.md"));
+            state
+                .document
+                .set(Document::new(std::path::Path::new("/tmp/next.md")));
             state.settle_focus_mode();
 
             // The anchor still held is the last document's.
@@ -358,7 +367,7 @@ mod tests {
 
     fn card() -> crate::highlights::card::OpenCard {
         crate::highlights::card::OpenCard {
-            document: "/doc.md".into(),
+            document: std::path::PathBuf::from("/doc.md").into(),
             id: crate::highlights::HighlightId::from("h".to_string()),
             rect: crate::highlights::card::Rect {
                 left: 0.0,

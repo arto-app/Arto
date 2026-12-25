@@ -63,6 +63,9 @@ pub struct SearchMatch {
 pub struct AppState {
     /// The one document this window is reading.
     pub document: Signal<Document>,
+    /// Bumped on every change to `document`, so work begun for one document
+    /// can tell, when it finishes, whether the window has moved on since.
+    pub document_revision: Signal<u64>,
     pub current_theme: Signal<Theme>,
     pub zoom_level: Signal<f64>,
     /// Whether the content area ignores the markdown body's max-width and fills the pane.
@@ -71,7 +74,7 @@ pub struct AppState {
     /// `focus_mode.rs`. Per window and never persisted, like the palette.
     pub focus_mode: Signal<bool>,
     /// The document focus mode was entered on; going to another ends it.
-    pub focus_document: Signal<Option<std::path::PathBuf>>,
+    pub focus_document: Signal<Option<arto_types::Location>>,
     pub sidebar: Signal<Sidebar>,
     /// Headings of the document being read, drawn as the contents gutter
     /// beside it.
@@ -209,6 +212,7 @@ impl AppState {
     pub fn new(theme: Theme) -> Self {
         Self {
             document: Signal::new(Document::default()),
+            document_revision: Signal::new(0),
             current_theme: Signal::new(theme),
             zoom_level: Signal::new(DEFAULT_ZOOM_LEVEL),
             content_full_width: Signal::new(false),

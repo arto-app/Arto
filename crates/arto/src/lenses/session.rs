@@ -250,7 +250,7 @@ mod tests {
     }
 
     fn job(id: &str, markdown: &str) -> Job {
-        job::whole(&lens(), Path::new("/doc.md"), markdown, None, id)
+        job::whole(&lens(), &Path::new("/doc.md").into(), markdown, None, id)
     }
 
     fn runner(script: &str, concurrency: usize, prompt: Option<&str>) -> Runner {

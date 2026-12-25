@@ -1,8 +1,8 @@
 //! What a listed document can be done to, without opening it.
 
+use arto_types::Location;
 use dioxus::prelude::*;
 use rust_i18n::t;
-use std::path::PathBuf;
 
 use crate::components::bookmark_button::BookmarkButton;
 use crate::components::icon::{Icon, IconName};
@@ -19,7 +19,7 @@ use crate::state::AppState;
 /// touched the row.
 #[component]
 pub fn RowActions(
-    path: PathBuf,
+    location: Location,
     /// Whether this row can be forgotten.
     ///
     /// Forgetting drops a document from the reading history, so it is offered
@@ -50,6 +50,19 @@ pub fn RowActions(
 ) -> Element {
     let mut state = use_context::<AppState>();
     let mut copied = use_signal(|| false);
+    // Going up and standing in a folder are for what is on this disk;
+    // forgetting and starring are for any document.
+    let path = crate::sources::local_path(&location).map(std::path::Path::to_path_buf);
+    let url = crate::sources::url(&location);
+    // A file's path, or else the page its source shows it on.
+    let copied_text = match (&path, &url) {
+        (Some(path), _) => Some((
+            path.to_string_lossy().into_owned(),
+            t!("sidebar.row_actions.copy_path").to_string(),
+        )),
+        (None, Some(url)) => Some((url.clone(), t!("sidebar.row_actions.copy_link").to_string())),
+        (None, None) => None,
+    };
 
     rsx! {
         div {
@@ -60,7 +73,7 @@ pub fn RowActions(
             // folder becomes its parent. A single arrow that changed the group
             // below the one it was drawn in left the row it was pressed on
             // sitting exactly where it was.
-            if root && path.parent().is_some() {
+            if let Some(path) = path.as_ref().filter(|path| root && path.parent().is_some()) {
                 button {
                     class: "left-sidebar-row-action",
                     title: if place { t!("sidebar.row_actions.move_place_up").to_string() } else { t!("sidebar.row_actions.go_up").to_string() },
@@ -75,7 +88,7 @@ pub fn RowActions(
                 }
             }
 
-            if rootable {
+            if let Some(path) = path.as_ref().filter(|_| rootable) {
                 button {
                     class: "left-sidebar-row-action",
                     title: t!("sidebar.row_actions.make_root").to_string(),
@@ -90,15 +103,27 @@ pub fn RowActions(
                 }
             }
 
+            if let Some(url) = url {
+                button {
+                    class: "left-sidebar-row-action",
+                    title: t!("sidebar.row_actions.open_in_browser").to_string(),
+                    onclick: move |evt: Event<MouseData>| {
+                        evt.stop_propagation();
+                        crate::utils::file_operations::open_in_browser(&url);
+                    },
+                    Icon { name: IconName::ExternalLink, size: 12 }
+                }
+            }
+
+            if let Some((text, title)) = copied_text {
             button {
                 class: "left-sidebar-row-action",
                 class: if copied() { "copied" },
-                title: t!("sidebar.row_actions.copy_path").to_string(),
+                title,
                 onclick: {
-                    let path = path.clone();
                     move |evt: Event<MouseData>| {
                         evt.stop_propagation();
-                        crate::utils::clipboard::copy_text(path.to_string_lossy());
+                        crate::utils::clipboard::copy_text(&text);
                         copied.set(true);
                         spawn(async move {
                             tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
@@ -111,6 +136,7 @@ pub fn RowActions(
                     size: 12,
                 }
             }
+            }
 
             // Nothing is lost by forgetting a row — reading the document
             // again brings it back — so it is no louder than the rest.
@@ -119,10 +145,10 @@ pub fn RowActions(
                     class: "left-sidebar-row-action",
                     title: t!("sidebar.row_actions.forget").to_string(),
                     onclick: {
-                        let path = path.clone();
+                        let location = location.clone();
                         move |evt: Event<MouseData>| {
                             evt.stop_propagation();
-                            crate::visits::forget_visit(&path);
+                            crate::visits::forget_visit(&location);
                         }
                     },
                     Icon { name: IconName::Trash, size: 12 }
@@ -134,16 +160,16 @@ pub fn RowActions(
                     class: "left-sidebar-row-action left-sidebar-row-action-shown",
                     title: if place { t!("sidebar.row_actions.remove_from_places").to_string() } else { t!("sidebar.row_actions.remove_from_starred").to_string() },
                     onclick: {
-                        let path = path.clone();
+                        let location = location.clone();
                         move |evt: Event<MouseData>| {
                             evt.stop_propagation();
-                            crate::bookmarks::toggle_bookmark(&path);
+                            crate::bookmarks::toggle_bookmark(location.clone());
                         }
                     },
                     Icon { name: IconName::Trash, size: 12 }
                 }
             } else {
-                BookmarkButton { path: path.clone(), size: 12 }
+                BookmarkButton { location: location.clone(), size: 12 }
             }
         }
     }

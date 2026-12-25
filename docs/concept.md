@@ -22,14 +22,24 @@ server or an editor in the way.
   the one exception is a task the reader ticks off, which is written back
   to the file.
 - **Offline by default.** Everything the renderer needs is compiled into the
-  binary. Nothing leaves the machine unless the document names it by URL or
-  the reader opens a lens they configured.
+  binary. Nothing leaves the machine unless the document names it by URL,
+  the reader opens a lens they configured, or the reader reads a source they
+  mounted.
 - **Out of the way.** One document to a window, a panel that comes and goes,
   and every keystroke rebindable.
+
+## Where documents come from
+
+Most documents are files on disk. Some of what a reader reads all day lives
+in a service instead — a team's knowledge base, a wiki — and is Markdown in
+all but where it is kept. A reader can mount such a source, and a driver
+brings its documents into Arto, to be read the way a file is read. Such a
+document is read only: Arto never writes to the source.
 
 ## What it does not do
 
 - Edit Markdown. Arto is a reader; editing belongs to the reader's editor.
   Ticking a task is not editing: it changes the task's mark and nothing else.
-- Publish or sync documents, or keep them anywhere but on disk.
+- Publish or sync documents. A document from a mounted source is read from
+  it, not copied onto disk to be read there.
 - Render other markup languages.

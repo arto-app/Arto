@@ -94,6 +94,13 @@ runs:
       run: | # zizmor: ignore[github-env]
         choco install nasm --no-progress -y
         "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+    # Cargo checks out the llama.cpp submodule under its home, where some of its
+    # paths pass 260 characters. Every build resolves that dependency, though
+    # only macOS compiles it.
+    - name: Allow long paths in Git checkouts (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: git config --global core.longpaths true
     - name: Install LLVM (clang, required by ring on aarch64)
       if: runner.os == 'Windows' && runner.arch == 'ARM64'
       shell: pwsh

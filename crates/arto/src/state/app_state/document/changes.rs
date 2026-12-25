@@ -19,7 +19,7 @@ impl AppState {
         let Some(rendered) = self.rendered_source.peek().clone() else {
             return;
         };
-        baselines::advance(&rendered.path, &rendered.source);
+        baselines::advance(&rendered.location, &rendered.source);
     }
 
     /// Take everything on screen as read, and clear the marks.

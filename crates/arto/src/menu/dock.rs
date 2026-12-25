@@ -86,7 +86,8 @@ impl DockItem {
 /// their rows either.
 fn recent_documents(visits: &[Visit], limit: usize) -> Vec<PathBuf> {
     documents(visits)
-        .map(|visit| visit.path.clone())
+        // The Dock opens files.
+        .filter_map(|visit| crate::sources::local_path(&visit.location).map(Into::into))
         .take(limit)
         .collect()
 }
@@ -273,7 +274,7 @@ mod tests {
 
     fn visit(path: &str, day: u32) -> Visit {
         Visit::new(
-            path,
+            std::path::Path::new(path),
             Local.with_ymd_and_hms(2026, 9, day, 12, 0, 0).unwrap(),
         )
     }

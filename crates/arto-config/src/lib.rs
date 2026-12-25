@@ -22,6 +22,7 @@ mod language;
 mod lens_agents;
 mod lens_recipes;
 mod lenses;
+mod mounts;
 mod persistence;
 mod reading_config;
 mod schema;
@@ -45,6 +46,7 @@ pub use language::*;
 pub use lens_agents::*;
 pub use lens_recipes::*;
 pub use lenses::*;
+pub use mounts::*;
 pub use persistence::*;
 pub use reading_config::*;
 pub use schema::*;
@@ -86,6 +88,10 @@ pub struct Config {
     /// Commands the reader can look at a document through.
     #[serde(deserialize_with = "lenses::deserialize_lenses")]
     pub lenses: Vec<Lens>,
+    /// Sources of documents other than the disk, each read through a
+    /// driver of its own and shown in the panel below the folders.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mounts: Vec<Mount>,
     /// Keybindings live in their own file (`keys.toml`), so they are
     /// neither read from nor written to `config.json`.
     #[serde(skip_serializing, skip_deserializing, default)]
@@ -321,6 +327,13 @@ mod tests {
                 on: Default::default(),
                 shortcut: None,
             }],
+            mounts: vec![Mount {
+                driver: None,
+                id: "wiki".to_string(),
+                label: "Wiki".to_string(),
+                command: vec!["wiki-driver".to_string()],
+                settings: serde_json::json!({"workspace": "acme"}),
+            }],
             keybindings: BindingSet {
                 global: vec![KeyAction {
                     key: "Ctrl+k".to_string(),
@@ -336,6 +349,7 @@ mod tests {
         assert!(!json.contains("\"keybindings\""));
         assert!(!json.contains("\"keybindingPreset\""));
 
+        assert_eq!(parsed.mounts, config.mounts);
         assert_eq!(parsed.theme.default_theme, Theme::Dark);
         assert_eq!(parsed.theme.light_theme, ColorTheme::LightHighContrast);
         assert_eq!(parsed.theme.dark_theme, ColorTheme::DarkDimmed);
@@ -408,5 +422,16 @@ mod tests {
         let current_screen: Config =
             serde_json::from_str(r#"{"fileOpen":"current_screen"}"#).unwrap();
         assert_eq!(current_screen.file_open, FileOpenBehavior::CurrentScreen);
+    }
+
+    #[test]
+    fn a_configuration_without_mounts_does_not_write_the_section() {
+        let json = serde_json::to_string(&Config::default()).unwrap();
+
+        assert!(!json.contains("\"mounts\""));
+        assert!(serde_json::from_str::<Config>("{}")
+            .unwrap()
+            .mounts
+            .is_empty());
     }
 }

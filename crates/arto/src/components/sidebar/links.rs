@@ -7,9 +7,9 @@
 //! without taking its place. The search itself is [`crate::backlinks`]'s;
 //! this is only what it found, drawn as the panel draws every other list.
 
+use arto_types::Location;
 use dioxus::prelude::*;
 use rust_i18n::t;
-use std::path::PathBuf;
 
 use crate::backlinks::{ResolvedLink, Source, BACKLINKS_CHANGED};
 use crate::components::document_name::DocumentName;
@@ -28,6 +28,32 @@ fn ensure(state: &AppState) {
     if let Some((root, target)) = state.backlinks_scope() {
         let options = crate::config::CONFIG.read().markdown.clone();
         crate::backlinks::ensure(&root, &target, &options);
+    }
+}
+
+/// Why the face has no list to show.
+#[derive(Debug, PartialEq)]
+enum Empty {
+    OpenDocument,
+    /// The document's source does not offer backlinks, so no folder opened
+    /// would bring any.
+    NotLookedFor,
+    OpenFolder,
+    Scanning,
+    NoneFound,
+}
+
+/// What stands in for the list: from whether a document is open and its
+/// source looks for links (`backlinks`), whether there is a folder to look
+/// in (`scoped`), and whether the search has answered and found any.
+fn empty(backlinks: Option<bool>, scoped: bool, found_any: Option<bool>) -> Option<Empty> {
+    match (backlinks, scoped, found_any) {
+        (None, _, _) => Some(Empty::OpenDocument),
+        (Some(false), _, _) => Some(Empty::NotLookedFor),
+        (Some(true), false, _) => Some(Empty::OpenFolder),
+        (Some(true), true, None) => Some(Empty::Scanning),
+        (Some(true), true, Some(false)) => Some(Empty::NoneFound),
+        (Some(true), true, Some(true)) => None,
     }
 }
 
@@ -70,17 +96,20 @@ pub fn LinksFace() -> Element {
     } else {
         None
     };
-    let empty = match (&scope, &found) {
-        (None, _) if state.current_file().is_none() => {
-            Some(t!("sidebar.links.open_document").to_string())
-        }
-        (None, _) => Some(t!("sidebar.links.open_folder").to_string()),
-        (Some(_), None) => Some(t!("sidebar.links.scanning").to_string()),
-        (Some(_), Some(found)) if found.sources.is_empty() => {
-            Some(t!("sidebar.links.none").to_string())
-        }
-        _ => None,
-    };
+    let empty = empty(
+        state
+            .current_location()
+            .map(|current| crate::sources::capabilities(&current).backlinks),
+        scope.is_some(),
+        found.as_ref().map(|found| !found.sources.is_empty()),
+    )
+    .map(|empty| match empty {
+        Empty::OpenDocument => t!("sidebar.links.open_document").to_string(),
+        Empty::NotLookedFor => t!("sidebar.links.not_looked_for").to_string(),
+        Empty::OpenFolder => t!("sidebar.links.open_folder").to_string(),
+        Empty::Scanning => t!("sidebar.links.scanning").to_string(),
+        Empty::NoneFound => t!("sidebar.links.none").to_string(),
+    });
 
     rsx! {
         div {
@@ -105,7 +134,7 @@ pub fn LinksFace() -> Element {
                             source: source.clone(),
                             is_keyboard_focused: cursor
                                 .as_ref()
-                                .is_some_and(|(_, at)| *at == source.path),
+                                .is_some_and(|(_, at)| *at == Location::from(&source.path)),
                         }
                     }
                     if found.partial {
@@ -124,7 +153,7 @@ pub fn LinksFace() -> Element {
 #[component]
 fn SourceRow(source: Source, is_keyboard_focused: bool) -> Element {
     let mut state = use_context::<AppState>();
-    let path = source.path.clone();
+    let location = Location::from(&source.path);
     let first_line = source.first_line();
 
     rsx! {
@@ -132,18 +161,18 @@ fn SourceRow(source: Source, is_keyboard_focused: bool) -> Element {
             class: "left-sidebar-tree-node-content left-sidebar-links-row",
             class: if is_keyboard_focused { "keyboard-focused" },
             onclick: {
-                let path = path.clone();
+                let location = location.clone();
                 move |_| match first_line {
-                    Some(line) => state.open_from_panel_at(&path, line),
-                    None => state.open_from_panel(&path),
+                    Some(line) => state.open_from_panel_at(location.clone(), line),
+                    None => state.open_from_panel(location.clone()),
                 }
             },
             oncontextmenu: {
-                let path = path.clone();
+                let location = location.clone();
                 move |evt: Event<MouseData>| {
                     open_row_context_menu(
                         state,
-                        &path,
+                        &location,
                         SidebarItemKind::File,
                         SidebarRowRole::Entry,
                         &evt,
@@ -153,14 +182,14 @@ fn SourceRow(source: Source, is_keyboard_focused: bool) -> Element {
             Icon { name: IconName::File, size: 16, class: "left-sidebar-tree-icon" }
             span {
                 class: "left-sidebar-tree-label",
-                DocumentName { path: path.clone() }
+                DocumentName { location: location.clone() }
             }
-            RowActions { path: path.clone() }
+            RowActions { location: location.clone() }
         }
         for link in source.links.iter() {
             LinkExcerpt {
                 key: "{link.line}",
-                path: path.clone(),
+                location: location.clone(),
                 link: link.clone(),
             }
         }
@@ -170,7 +199,7 @@ fn SourceRow(source: Source, is_keyboard_focused: bool) -> Element {
 /// The line a link was written on, with the link picked out; opens the
 /// source there.
 #[component]
-fn LinkExcerpt(path: PathBuf, link: ResolvedLink) -> Element {
+fn LinkExcerpt(location: Location, link: ResolvedLink) -> Element {
     let mut state = use_context::<AppState>();
     let (before, marked, after) = link.excerpt.parts();
     let line = link.line;
@@ -179,7 +208,7 @@ fn LinkExcerpt(path: PathBuf, link: ResolvedLink) -> Element {
         div {
             class: "left-sidebar-links-excerpt",
             title: t!("sidebar.links.line", line = line).to_string(),
-            onclick: move |_| state.open_from_panel_at(&path, line),
+            onclick: move |_| state.open_from_panel_at(location.clone(), line),
             "{before}"
             mark { "{marked}" }
             "{after}"

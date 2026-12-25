@@ -1,3 +1,4 @@
+use arto_types::Location;
 use dioxus::document;
 use dioxus::prelude::*;
 
@@ -194,6 +195,7 @@ pub fn dispatch_action(action: &Action, mut state: AppState) {
         Action::FilePreferences => state.open_preferences(),
         Action::FileRevealInFinder => reveal_current_in_finder(&state),
         Action::FilePrint => print_current(&state),
+        Action::FileExportPdf => export_current_as_pdf(&state),
 
         Action::AppAbout => open_about(&mut state),
         Action::AppQuit => close_window(),
@@ -232,9 +234,9 @@ pub(crate) fn show_action_feedback(message: &str) {
     });
 }
 
-fn get_current_file(state: &AppState) -> Option<std::path::PathBuf> {
+fn get_current_location(state: &AppState) -> Option<arto_types::Location> {
     match &state.document.read().content {
-        crate::state::DocumentContent::File(path) => Some(path.clone()),
+        crate::state::DocumentContent::File(location) => Some(location.clone()),
         _ => None,
     }
 }

@@ -344,9 +344,11 @@ pub(crate) fn resolve_directory(
     document: &Document,
 ) -> Option<PathBuf> {
     params_directory.or_else(|| {
-        document
-            .file()
-            .and_then(|path| path.parent().map(|parent| parent.to_path_buf()))
+        document.location().and_then(|location| {
+            crate::sources::local_path(location)
+                .and_then(|path| path.parent())
+                .map(|parent| parent.to_path_buf())
+        })
     })
 }
 

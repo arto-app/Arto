@@ -36,9 +36,9 @@ pub(crate) use models::{forget_offered_models, ModelSource};
 
 use crate::state::AppState;
 use arto_config::LensDisplay;
+use arto_types::Location;
 use dioxus::core::Task;
 use dioxus::prelude::ReadableExt;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -53,7 +53,7 @@ fn next_serial() -> u64 {
 /// holds by the time a lens reads it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderedSource {
-    pub path: PathBuf,
+    pub location: Location,
     pub source: Arc<str>,
     /// Distinct for every render, so an answer can tell whether the page it
     /// was meant for is still the one on screen.
@@ -61,9 +61,9 @@ pub struct RenderedSource {
 }
 
 impl RenderedSource {
-    pub fn new(path: PathBuf, source: impl Into<Arc<str>>) -> Self {
+    pub fn new(location: impl Into<Location>, source: impl Into<Arc<str>>) -> Self {
         Self {
-            path,
+            location: location.into(),
             source: source.into(),
             generation: next_serial(),
         }
@@ -116,7 +116,7 @@ pub struct LensRun {
     pub display: LensDisplay,
     pub scope: Scope,
     /// The document the lens looked at.
-    pub path: PathBuf,
+    pub location: Location,
     /// The render the lens looked at.
     pub generation: u64,
     /// Tags what the page marks for this run, so that nothing meant for an

@@ -1,4 +1,4 @@
-//! The file a link to another Markdown document names, as written in the
+//! The document a link to another Markdown document names, as written in the
 //! source (`./other.md#section`). Opening it is `document_link`'s.
 
 use std::path::{Path, PathBuf};
@@ -20,17 +20,6 @@ pub fn split_link_fragment(link: &str) -> (&str, Option<String>) {
         Some((path, _)) => (path, None),
         None => (link, None),
     }
-}
-
-/// The file a link's `path` (its fragment already split off) names, read
-/// relative to the directory of `current_file`, canonicalized; `None` when
-/// there is no such file.
-pub fn resolve_document_link(current_file: &Path, path: &str) -> Option<PathBuf> {
-    let base_dir = current_file
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
-    resolve_link_path(&base_dir, path)
 }
 
 /// The file a link's path opens from `base_dir`, canonicalized, or `None`
@@ -75,34 +64,6 @@ mod tests {
             Some(dir.path().join("100%20.md").canonicalize().unwrap())
         );
         assert_eq!(resolve_link_path(dir.path(), "missing.md"), None);
-    }
-
-    #[test]
-    fn a_link_resolves_against_the_directory_of_the_document_it_is_in() {
-        let dir = tempfile::TempDir::new().unwrap();
-        std::fs::create_dir(dir.path().join("sub")).unwrap();
-        std::fs::write(dir.path().join("other.md"), "").unwrap();
-        let current = dir.path().join("sub").join("doc.md");
-
-        let resolved = resolve_document_link(&current, "../other.md");
-
-        assert_eq!(
-            resolved,
-            Some(dir.path().join("other.md").canonicalize().unwrap())
-        );
-        assert_eq!(resolve_document_link(&current, "missing.md"), None);
-    }
-
-    #[test]
-    fn an_absolute_link_resolves_to_itself() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let target = dir.path().join("other.md");
-        std::fs::write(&target, "").unwrap();
-
-        let resolved =
-            resolve_document_link(Path::new("/elsewhere/doc.md"), target.to_str().unwrap());
-
-        assert_eq!(resolved, Some(target.canonicalize().unwrap()));
     }
 
     #[test]

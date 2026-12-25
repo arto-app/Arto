@@ -166,7 +166,13 @@ fn describe_window(key: WindowKey, state: &AppState) -> WindowState {
     let anchor = *state.current_scroll_anchor.read();
     WindowState {
         window: key,
-        document: state.document.read().file().map(|path| path.to_path_buf()),
+        document: state
+            .document
+            .read()
+            .location()
+            // The protocol names a document by its path, which only a file
+            // has.
+            .and_then(|location| crate::sources::local_path(location).map(Into::into)),
         theme: *state.current_theme.read(),
         scroll: ScrollPosition {
             line: anchor.line,
