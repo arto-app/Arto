@@ -114,7 +114,7 @@
               # 2. Run: nix build .#frontend-assets
               # 3. Copy the expected hash from error message
               # 4. Update hash value below
-              hash = "sha256-fzxhjL+cyo2u0Kp8VuotfZNXbKosv5FitAo9IgTyhoE=";
+              hash = "sha256-c2GYV0Dl+qnEjDSyc6eM2Z7mGI+aRkUc6ZvdEQdtY1E=";
               fetcherVersion = 3;
             };
 
@@ -154,6 +154,9 @@
                 # The interface's translations, read by rust_i18n::i18n! and
                 # include_str! as the app crate compiles.
                 (root + /crates/arto/locales)
+                # Shown in Preferences beside the settings of a driver, and
+                # embedded with include_str! like the translations.
+                (root + /docs/spec/drivers.md)
                 # Dioxus.toml references the icon, Info.plist, the NSIS hook
                 # and LICENSE by relative path from the app crate. Only those
                 # subtrees are included: the Quick Look shim and the bundle
@@ -399,6 +402,29 @@
       );
 
       devShells = eachSystem (system: {
+        cross =
+          let
+            pkgs = pkgsFor system;
+            rust = rustFor pkgs;
+          in
+          # Compile and link on Linux; runtime and packaging require native CI.
+          pkgs.mkShell {
+            packages = [
+              (rust.override { targets = [ "aarch64-apple-darwin" ]; })
+              pkgs.cargo-zigbuild
+              pkgs.just
+            ];
+            MACOSX_DEPLOYMENT_TARGET = "12.0";
+            SDKROOT = pkgs.runCommand "macos-sdk-26.1" { } ''
+              mkdir -p "$out"
+              tar -xJf ${
+                pkgs.fetchurl {
+                  url = "https://github.com/joseluisq/macosx-sdks/releases/download/26.1/MacOSX26.1.sdk.tar.xz";
+                  sha256 = "beee7212d265a6d2867d0236cc069314b38d5fb3486a6515734e76fa210c784c";
+                }
+              } --strip-components=1 -C "$out"
+            '';
+          };
         default =
           let
             pkgs = pkgsFor system;

@@ -1,4 +1,4 @@
-//! Native print support for the current window's webview content.
+//! Printing the current window's document, and exporting it as a PDF.
 //!
 //! Rendering adjustments for paper output (hiding the app chrome, fitting
 //! Mermaid diagrams and images into an A4 page, etc.) live in the renderer's
@@ -6,17 +6,28 @@
 //! also switched to the light theme while the print dialog is open (see
 //! `window.Arto.print` in `frontend/src/main.ts`) so printed output is
 //! always light regardless of the UI theme.
+//!
+//! An export is the same print run into a file, for a reader at a screen
+//! rather than for paper: it keeps the theme, and the theme's ground reaches
+//! the edges of the page, which no choice in the print dialog can do.
+
+#[cfg(target_os = "macos")]
+use std::path::Path;
 
 use arto_types::Location;
 
 use dioxus::document;
+#[cfg(target_os = "macos")]
+use rust_i18n::t;
 
 use super::task::spawn_detached;
+#[cfg(target_os = "macos")]
+use crate::keybindings::dispatcher::show_action_feedback;
 
 /// Open the native print dialog for the current window's webview.
 ///
 /// On macOS this runs an `NSPrintOperation`, so the system dialog provides
-/// "Save as PDF" for PDF export. `file` names the print job, which becomes
+/// "Save as PDF" as well. `file` names the print job, which becomes
 /// the default file name offered by "Save as PDF".
 pub fn print_window(file: Option<Location>) {
     spawn_detached(async move {
@@ -62,11 +73,97 @@ pub fn print_window(file: Option<Location>) {
     });
 }
 
+/// Ask where to, and write the document there as a PDF in the reader's theme.
+#[cfg(target_os = "macos")]
+pub fn export_pdf(file: Option<Location>) {
+    spawn_detached(async move {
+        let mut dialog = rfd::FileDialog::new()
+            .add_filter("PDF", &["pdf"])
+            .set_file_name(pdf_name(job_title(file.as_ref())));
+        let folder = file
+            .as_ref()
+            .and_then(crate::sources::local_path)
+            .and_then(Path::parent);
+        if let Some(parent) = folder {
+            dialog = dialog.set_directory(parent);
+        }
+        let Some(destination) = dialog.save_file() else {
+            return;
+        };
+        match write_pdf(file.as_ref(), &destination).await {
+            Ok(()) => show_action_feedback(&t!("keybindings.feedback.pdf_saved")),
+            Err(e) => {
+                tracing::error!(%e, ?destination, "Failed to export a PDF");
+                show_action_feedback(&t!("keybindings.feedback.pdf_not_saved"));
+            }
+        }
+    });
+}
+
+/// The print dialog, whose printers include one that writes a PDF: printing
+/// into a file is a call of each webview's own, and only WebKit's on macOS is
+/// made here.
+#[cfg(not(target_os = "macos"))]
+pub fn export_pdf(file: Option<Location>) {
+    print_window(file);
+}
+
+#[cfg(target_os = "macos")]
+async fn write_pdf(file: Option<&Location>, destination: &Path) -> anyhow::Result<()> {
+    use anyhow::{ensure, Context};
+
+    let mut eval = document::eval(
+        r#"
+        (async () => {
+            try {
+                dioxus.send(await window.Arto.print.beginPdf());
+            } catch (e) {
+                console.error("PDF preparation failed:", e);
+                dioxus.send(null);
+            }
+        })();
+        "#,
+    );
+    let ground = eval.recv::<Option<[u8; 3]>>().await;
+
+    let printed = std::env::temp_dir().join(format!("arto-{}.pdf", uuid::Uuid::new_v4()));
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    macos::start_print_operation(job_title(file), Some(&printed), tx);
+    let success = rx.await.unwrap_or(false);
+    let _ = document::eval("window.Arto?.print?.endPdf?.();");
+
+    let pdf = std::fs::read(&printed);
+    let _ = std::fs::remove_file(&printed);
+    ensure!(success, "the print operation did not finish");
+    let ground = ground?.context("the page could not be prepared")?;
+    let pdf = super::pdf_ground::paint(&pdf?, ground)?;
+    std::fs::write(destination, pdf)?;
+    Ok(())
+}
+
+/// What a print job is called, which is also the file name suggested for it.
+#[cfg(target_os = "macos")]
+fn job_title(file: Option<&Location>) -> Option<String> {
+    let file = file?;
+    match crate::sources::local_path(file) {
+        Some(path) => Some(path.file_stem()?.to_string_lossy().into_owned()),
+        None => crate::sources::name(file),
+    }
+}
+
+/// The file name suggested for a job. A mounted document's name is a title,
+/// which may hold a slash; a file name may not.
+#[cfg(target_os = "macos")]
+fn pdf_name(title: Option<String>) -> String {
+    let title = title.unwrap_or_else(|| "Arto".to_string());
+    format!("{}.pdf", title.replace('/', "-"))
+}
+
 /// Run the print dialog and resolve once it has been closed.
 #[cfg(target_os = "macos")]
 async fn run_print_dialog(file: Option<Location>) {
-    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
-    macos::start_print_operation(file, tx);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    macos::start_print_operation(job_title(file.as_ref()), None, tx);
     // Resolves when the dialog closes (delegate callback fires) or
     // immediately when the sender is dropped on a failure path.
     let _ = rx.await;
@@ -83,15 +180,16 @@ async fn run_print_dialog(_file: Option<Location>) {
 mod macos {
     use std::cell::RefCell;
     use std::ffi::c_void;
-
-    use arto_types::Location;
+    use std::path::Path;
 
     use dioxus_desktop::wry::WebViewExtMacOS;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, NSObject};
     use objc2::{define_class, msg_send, sel, DeclaredClass, MainThreadOnly};
-    use objc2_app_kit::{NSPrintInfo, NSPrintOperation, NSWindow};
-    use objc2_foundation::{MainThreadMarker, NSString};
+    use objc2_app_kit::{
+        NSPrintInfo, NSPrintJobSavingURL, NSPrintOperation, NSPrintSaveJob, NSWindow,
+    };
+    use objc2_foundation::{MainThreadMarker, NSString, NSURL};
     use tokio::sync::oneshot;
 
     /// 36pt = 0.5in page margins on every side (wry's default would be 0,
@@ -99,7 +197,7 @@ mod macos {
     const MARGIN_PT: f64 = 36.0;
 
     struct PrintDelegateIvars {
-        on_done: RefCell<Option<oneshot::Sender<()>>>,
+        on_done: RefCell<Option<oneshot::Sender<bool>>>,
     }
 
     define_class!(
@@ -114,18 +212,18 @@ mod macos {
             fn print_operation_did_run(
                 &self,
                 _operation: *mut AnyObject,
-                _success: bool,
+                success: bool,
                 _context_info: *mut c_void,
             ) {
                 if let Some(tx) = self.ivars().on_done.borrow_mut().take() {
-                    let _ = tx.send(());
+                    let _ = tx.send(success);
                 }
             }
         }
     );
 
     impl PrintDelegate {
-        fn new(mtm: MainThreadMarker, on_done: oneshot::Sender<()>) -> Retained<Self> {
+        fn new(mtm: MainThreadMarker, on_done: oneshot::Sender<bool>) -> Retained<Self> {
             let this = mtm.alloc::<Self>().set_ivars(PrintDelegateIvars {
                 on_done: RefCell::new(Some(on_done)),
             });
@@ -152,7 +250,13 @@ mod macos {
     /// window (Safari-style sheet); `runOperation` is not supported. The
     /// `on_done` sender fires when the sheet closes; on failure paths it is
     /// dropped, which the receiver observes as an error.
-    pub(super) fn start_print_operation(file: Option<Location>, on_done: oneshot::Sender<()>) {
+    ///
+    /// With `into`, the job is written to that file and no dialog is shown.
+    pub(super) fn start_print_operation(
+        title: Option<String>,
+        into: Option<&Path>,
+        on_done: oneshot::Sender<bool>,
+    ) {
         let Some(mtm) = MainThreadMarker::new() else {
             tracing::warn!("Print operation must be started on the main thread");
             return;
@@ -191,21 +295,30 @@ mod macos {
             print_info.setBottomMargin(MARGIN_PT);
             print_info.setLeftMargin(MARGIN_PT);
 
+            if let Some(into) = into {
+                let url = NSURL::from_file_path(into);
+                let Some(url) = url else {
+                    tracing::warn!(?into, "Not a path a print can be saved to");
+                    return;
+                };
+                print_info.setJobDisposition(NSPrintSaveJob);
+                let _: () = msg_send![
+                    &*print_info.dictionary(),
+                    setObject: &*url,
+                    forKey: NSPrintJobSavingURL
+                ];
+            }
+
             let operation: Retained<NSPrintOperation> =
                 msg_send![&*webview, printOperationWithPrintInfo: &*print_info];
 
+            operation.setShowsPrintPanel(into.is_none());
+            operation.setShowsProgressPanel(into.is_none());
+
             // The job title becomes the default file name for "Save as PDF"
             // (without it, every PDF would be suggested as "Arto.pdf").
-            let stem =
-                file.as_ref()
-                    .and_then(|location| match crate::sources::local_path(location) {
-                        Some(path) => path
-                            .file_stem()
-                            .map(|stem| stem.to_string_lossy().into_owned()),
-                        None => crate::sources::name(location),
-                    });
-            if let Some(stem) = stem {
-                let title = NSString::from_str(&stem);
+            if let Some(title) = title {
+                let title = NSString::from_str(&title);
                 operation.setJobTitle(Some(&title));
             }
 
@@ -223,5 +336,26 @@ mod macos {
                 std::ptr::null_mut(),
             );
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_suggested_as_a_pdf_of_the_same_name() {
+        let file = Location::from(Path::new("/docs/guide.md"));
+        assert_eq!(pdf_name(job_title(Some(&file))), "guide.pdf");
+    }
+
+    #[test]
+    fn a_title_with_a_slash_stays_one_file_name() {
+        assert_eq!(pdf_name(Some("I/O notes".to_string())), "I-O notes.pdf");
+    }
+
+    #[test]
+    fn a_page_without_a_document_is_named_after_the_app() {
+        assert_eq!(pdf_name(None), "Arto.pdf");
     }
 }

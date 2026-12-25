@@ -96,7 +96,8 @@ jobs:
     # dispatch, so it must succeed. Linux and Windows bundling are newer and
     # less proven, so their failures are tolerated (visible as red legs) and
     # must not block the macOS release.
-    continue-on-error: ${{ matrix.target != 'macos' }}
+    # Routine/manual bundles are gates; retain optional release legs only.
+    continue-on-error: ${{ github.event_name == 'release' && matrix.target != 'macos' }}
     environment: ${{ inputs.sign && matrix.target == 'macos' && 'release' || '' }}
     # A cold cargo cache plus `cargo install dioxus-cli` (~10m) pushes a full
     # release build well past 30m.

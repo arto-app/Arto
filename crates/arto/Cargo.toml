@@ -76,7 +76,7 @@ libc = "0.2"
 signal-hook = "0.4"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_System_Console",
   "Win32_System_Threading",
@@ -89,6 +89,7 @@ objc2-app-kit = "0.3.2"
 objc2-foundation = "0.3.2"
 core-graphics = "0.25"
 core-foundation = "0.10.1"
+lopdf = { version = "0.48.0", default-features = false }
 tracing-oslog = "0.3.0"
 
 [build-dependencies]

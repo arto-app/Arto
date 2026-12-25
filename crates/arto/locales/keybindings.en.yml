@@ -69,6 +69,7 @@ keybindings:
       preferences: "File Preferences"
       reveal_in_finder: "File Reveal In Finder"
       print: "File Print"
+      export_pdf: "File Export Pdf"
     app:
       about: "App About"
       quit: "App Quit"
@@ -159,3 +160,5 @@ keybindings:
     bookmark_removed: "Bookmark removed"
     select_text_to_highlight: "Select text to highlight"
     highlight_not_kept: "The highlight could not be kept"
+    pdf_saved: "PDF saved"
+    pdf_not_saved: "The PDF could not be saved"

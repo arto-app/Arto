@@ -6,6 +6,8 @@ pub mod image;
 pub(crate) mod kept_index;
 pub mod page_runtime;
 pub mod paths;
+#[cfg(target_os = "macos")]
+mod pdf_ground;
 pub mod print;
 pub mod screen;
 pub mod source_lines;

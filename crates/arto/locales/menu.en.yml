@@ -14,6 +14,7 @@ menu:
     reveal_in_finder: "Reveal in Finder"
     close_window: "Close Window"
     print: "Print..."
+    export_pdf: "Export as PDF..."
   edit:
     title: "Edit"
     cut: "Cut"
