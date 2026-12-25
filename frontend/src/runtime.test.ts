@@ -153,6 +153,8 @@ describe("init", () => {
         prepare: "function",
         draw: "function",
         restore: "function",
+        beginPdf: "function",
+        endPdf: "function",
       },
     });
   });

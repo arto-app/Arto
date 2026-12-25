@@ -31,6 +31,7 @@ commands:
     preferences: "設定…"
     reveal_in_finder: "Finder に表示"
     print: "プリント…"
+    export_pdf: "PDF として書き出す…"
   app:
     about: "Arto について"
     quit: "Arto を終了"

@@ -86,6 +86,7 @@ objc2-app-kit = "0.3.2"
 objc2-foundation = "0.3.2"
 core-graphics = "0.25"
 core-foundation = "0.10.1"
+lopdf = { version = "0.48.0", default-features = false }
 tracing-oslog = "0.3.0"
 
 [build-dependencies]
