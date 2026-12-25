@@ -26,6 +26,13 @@ pub fn reveal_in_finder(path: impl AsRef<Path>) {
     }
 }
 
+/// Open the page `url` in the reader's browser.
+pub fn open_in_browser(url: &str) {
+    if let Err(e) = open::that_detached(url) {
+        tracing::warn!(%e, %url, "Failed to open the page in a browser");
+    }
+}
+
 /// Open a directory in Finder (macOS) or file explorer.
 pub fn open_directory_in_finder(path: impl AsRef<Path>) {
     let path = path.as_ref();

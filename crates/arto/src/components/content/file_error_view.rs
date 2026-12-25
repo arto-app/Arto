@@ -12,6 +12,7 @@ pub fn FileErrorView(filename: String, path: String, reason: Unreadable) -> Elem
         Unreadable::Missing => t!("file_error.missing").to_string(),
         Unreadable::NotText => t!("file_error.not_text").to_string(),
         Unreadable::Other(error) => t!("file_error.other", error = error).to_string(),
+        Unreadable::Source(error) => error.message.clone(),
     };
     rsx! {
         div {

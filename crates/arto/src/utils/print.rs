@@ -79,13 +79,11 @@ pub fn export_pdf(file: Option<Location>) {
     spawn_detached(async move {
         let mut dialog = rfd::FileDialog::new()
             .add_filter("PDF", &["pdf"])
-            .set_file_name(format!(
-                "{}.pdf",
-                job_title(file.as_ref()).unwrap_or_else(|| "Arto".to_string())
-            ));
+            .set_file_name(pdf_name(job_title(file.as_ref())));
         let folder = file
             .as_ref()
-            .and_then(|Location::Local(path)| path.parent());
+            .and_then(crate::sources::local_path)
+            .and_then(Path::parent);
         if let Some(parent) = folder {
             dialog = dialog.set_directory(parent);
         }
@@ -146,8 +144,19 @@ async fn write_pdf(file: Option<&Location>, destination: &Path) -> anyhow::Resul
 /// What a print job is called, which is also the file name suggested for it.
 #[cfg(target_os = "macos")]
 fn job_title(file: Option<&Location>) -> Option<String> {
-    let Location::Local(path) = file?;
-    Some(path.file_stem()?.to_string_lossy().into_owned())
+    let file = file?;
+    match crate::sources::local_path(file) {
+        Some(path) => Some(path.file_stem()?.to_string_lossy().into_owned()),
+        None => crate::sources::name(file),
+    }
+}
+
+/// The file name suggested for a job. A mounted document's name is a title,
+/// which may hold a slash; a file name may not.
+#[cfg(target_os = "macos")]
+fn pdf_name(title: Option<String>) -> String {
+    let title = title.unwrap_or_else(|| "Arto".to_string());
+    format!("{}.pdf", title.replace('/', "-"))
 }
 
 /// Run the print dialog and resolve once it has been closed.
@@ -327,5 +336,26 @@ mod macos {
                 std::ptr::null_mut(),
             );
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_suggested_as_a_pdf_of_the_same_name() {
+        let file = Location::from(Path::new("/docs/guide.md"));
+        assert_eq!(pdf_name(job_title(Some(&file))), "guide.pdf");
+    }
+
+    #[test]
+    fn a_title_with_a_slash_stays_one_file_name() {
+        assert_eq!(pdf_name(Some("I/O notes".to_string())), "I-O notes.pdf");
+    }
+
+    #[test]
+    fn a_page_without_a_document_is_named_after_the_app() {
+        assert_eq!(pdf_name(None), "Arto.pdf");
     }
 }

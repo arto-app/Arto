@@ -85,6 +85,18 @@
   opacity: var(--opacity-rest);
 }
 
+/* What a source has not listed yet, or could not, in the place its rows
+   would be and at their depth. A failure is the source's own words, which
+   the reader may have to act on, so it is not faded like a placeholder. */
+.left-sidebar-tree-note {
+  padding-left: calc(24px + var(--tree-depth, 0) * 12px);
+  overflow-wrap: anywhere;
+}
+
+.left-sidebar-tree-note.failed {
+  opacity: var(--opacity-secondary);
+}
+
 /* A root is drawn by the tree's own row rules; all that is its own is where
    it starts, a step out from the rows it heads. */
 .left-sidebar-root {

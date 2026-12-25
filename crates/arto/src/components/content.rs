@@ -8,7 +8,6 @@ mod search_handler;
 mod trace;
 mod welcome_view;
 
-use arto_types::Location;
 use dioxus::prelude::*;
 use rust_i18n::t;
 
@@ -91,13 +90,9 @@ pub fn Content() -> Element {
                         rsx! { FileViewer { location } }
                     },
                     DocumentContent::FileError(location, error) => {
-                        let Location::Local(file) = location;
-                        let filename = file
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .map(str::to_string)
+                        let filename = crate::sources::name(&location)
                             .unwrap_or_else(|| t!("content.unknown_file").to_string());
-                        let path = file.to_string_lossy().into_owned();
+                        let path = location.to_string();
                         rsx! { FileErrorView { filename, path, reason: error } }
                     },
                     // A window with nothing open shows what there is to

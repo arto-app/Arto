@@ -4,15 +4,12 @@ use rust_i18n::t;
 use crate::components::document_name::DocumentName;
 use crate::components::icon::{Icon, IconName};
 use crate::components::matched::Matched;
-use crate::files::Listing;
 use crate::fuzzy::{best, Query};
 use crate::keybindings::{command_name, Action, COMMAND_ACTIONS};
 use crate::state::AppState;
 use crate::visits::{Visit, VISITS};
 use arto_types::Location;
 use std::collections::HashSet;
-use std::path::PathBuf;
-use std::sync::Arc;
 
 /// How many rows the palette will draw at once.
 ///
@@ -124,7 +121,12 @@ impl Row {
 /// turning them into rows stays a function of its arguments — the component
 /// reads the app's state, the dispatcher reads the same state again, and
 /// [`rows_for`] cannot tell the difference.
-#[derive(Debug, Clone, Copy, Default)]
+/// The documents under the window's folder that what the reader typed
+/// names, at most so many, best first: the folder's source, searched, as
+/// far as it has answered.
+pub type FileSearch<'a> = &'a dyn Fn(&str, usize) -> Vec<Location>;
+
+#[derive(Clone, Copy, Default)]
 pub struct Sources<'a> {
     /// The reading history, newest first.
     pub visits: &'a [Visit],
@@ -132,8 +134,9 @@ pub struct Sources<'a> {
     pub starred: &'a [Location],
     /// The folders kept.
     pub places: &'a [Location],
-    /// The files under the folder this window is in, once they are listed.
-    pub files: Option<&'a Listing>,
+    /// The files under the folder this window is in, as far as its source
+    /// has searched them.
+    pub files: Option<FileSearch<'a>>,
     /// The document this window is showing, which the palette leaves out.
     pub current: Option<&'a Location>,
 }
@@ -177,6 +180,7 @@ fn ranked_commands(query: &Query, cap: usize) -> Vec<Action> {
 /// is, so a row offering it is a row that does nothing — and, being the
 /// newest visit, it would be the row the palette opens on.
 pub fn rows_for(sources: Sources<'_>, query: &str) -> Vec<Row> {
+    let typed = query;
     let query = Query::new(query);
 
     let commands = ranked_commands(&query, MAX_COMMANDS)
@@ -213,19 +217,13 @@ pub fn rows_for(sources: Sources<'_>, query: &str) -> Vec<Row> {
     // heading would make the list longer without making it wider. The
     // document on screen counts as already offered, which is how it stays out
     // of a list nothing else has had the chance to drop it from.
-    let shown: HashSet<PathBuf> = rows
+    let shown: HashSet<&Location> = rows
         .iter()
         .filter_map(Row::location)
         .chain(sources.current)
-        .map(|location| match location {
-            Location::Local(path) => path.clone(),
-        })
         .collect();
-    rows.extend(
-        files_for(sources.files, &query, &shown)
-            .into_iter()
-            .map(Row::File),
-    );
+    let files = files_for(sources.files, typed, &shown);
+    rows.extend(files.into_iter().map(Row::File));
 
     rows.truncate(MAX_ROWS);
     rows
@@ -253,27 +251,20 @@ fn kept_locations(
 /// The files under the window's folder that a query names, less the ones
 /// another kind of row already offers.
 ///
-/// Matched against the path relative to that folder: the folder is the same
-/// for every candidate, so its name is noise in the middle of every haystack
-/// — and once it scores, noise that reorders the answer.
-fn files_for(listing: Option<&Listing>, query: &Query, shown: &HashSet<PathBuf>) -> Vec<Location> {
-    let Some(listing) = listing else {
+/// Asked for as many more as could be left out, so that leaving them out
+/// still leaves the best of the rest.
+fn files_for(
+    search: Option<FileSearch<'_>>,
+    query: &str,
+    shown: &HashSet<&Location>,
+) -> Vec<Location> {
+    let Some(search) = search else {
         return Vec::new();
     };
-    if query.is_empty() {
-        return Vec::new();
-    }
-    // Ranked as references and cloned only once the list is cut to size: this
-    // is the one candidate list that can run to thousands, and it is ranked
-    // again on every keystroke.
-    let ranked = listing
-        .files
-        .iter()
-        .filter(|path| !shown.contains(*path))
-        .filter_map(|path| Some((query.rank_path(listing.relative(path))?, path)));
-    best(ranked, MAX_FILE_ROWS)
+    search(query, MAX_FILE_ROWS + shown.len())
         .into_iter()
-        .map(Location::from)
+        .filter(|location| !shown.contains(location))
+        .take(MAX_FILE_ROWS)
         .collect()
 }
 
@@ -286,29 +277,32 @@ fn files_for(listing: Option<&Listing>, query: &Query, shown: &HashSet<PathBuf>)
 pub fn current_rows(state: &AppState) -> Vec<Row> {
     let visits = VISITS.read();
     let (starred, places) = kept();
-    let listing = window_files(state);
+    let scope = window_scope(state);
+    let all_files = state.sidebar.read().show_all_files;
+    let search = |query: &str, limit: usize| match &scope {
+        Some(scope) if crate::sources::capabilities(scope).search => {
+            crate::sources::search(scope, query, all_files, limit)
+        }
+        Some(_) | None => Vec::new(),
+    };
     let document = state.document.read();
     rows_for(
         Sources {
             visits: &visits.items,
             starred: &starred,
             places: &places,
-            files: listing.as_deref(),
+            files: Some(&search),
             current: document.location(),
         },
         &state.palette_query.read(),
     )
 }
 
-/// The folder this window is working in.
-fn window_root(state: &AppState) -> Option<PathBuf> {
-    state.sidebar.read().primary_root().cloned()
-}
-
-/// The files under that folder, as far as they have been listed.
-fn window_files(state: &AppState) -> Option<Arc<Listing>> {
-    let root = window_root(state)?;
-    crate::files::listing(&root, state.sidebar.read().show_all_files)
+/// Where this window is working, which the palette searches: the root
+/// that holds the document on screen, from whichever source.
+fn window_scope(state: &AppState) -> Option<Location> {
+    let current = state.current_location();
+    state.sidebar.read().scope_of(current.as_ref())
 }
 
 /// Ask for the window's folder to be listed, if it has not been lately.
@@ -317,8 +311,8 @@ fn window_files(state: &AppState) -> Option<Arc<Listing>> {
 /// walks a directory, and one that is opened again a moment later is answered
 /// from what the first opening read.
 fn ensure_files(state: &AppState) {
-    if let Some(root) = window_root(state) {
-        crate::files::ensure(&root, state.sidebar.read().show_all_files);
+    if let Some(scope) = window_scope(state) {
+        crate::sources::start_search(&scope, state.sidebar.read().show_all_files);
     }
 }
 
@@ -380,7 +374,12 @@ pub fn Palette() -> Element {
 
     use_future(move || async move {
         let mut visited = VISITS.subscribe();
-        let mut listed = crate::files::FILES_CHANGED.subscribe();
+        // Nothing to search is nothing to hear from; the sender is kept so
+        // the history is still heard.
+        let (_none, nothing) = tokio::sync::broadcast::channel(1);
+        let mut listed = window_scope(&state)
+            .map(|scope| crate::sources::search_changes(&scope))
+            .unwrap_or(nothing);
         loop {
             let changed = tokio::select! {
                 result = visited.recv() => result.is_ok(),
@@ -414,7 +413,9 @@ pub fn Palette() -> Element {
     // Whether the folder was too large to list whole, and a file row is on
     // screen for the reader to wonder about the completeness of.
     let partial = rows.iter().any(|row| matches!(row, Row::File(_)))
-        && window_files(&state).is_some_and(|listing| listing.truncated);
+        && window_scope(&state).is_some_and(|scope| {
+            crate::sources::search_is_partial(&scope, state.sidebar.read().show_all_files)
+        });
 
     // How long the list is, so the keys that move through it know where it
     // ends. Written every draw; `peek` because writing what one has just read
@@ -542,21 +543,25 @@ fn shortcut_hint(action: Action) -> Option<String> {
 /// The directory a row's document sits in, shortened the way the reader says
 /// it.
 fn parent_label(location: &Location) -> String {
-    match location {
-        Location::Local(path) => crate::utils::paths::parent_label(path),
-    }
+    crate::sources::local_path(location)
+        .map(crate::utils::paths::parent_label)
+        .unwrap_or_default()
 }
 
 /// What the reader kept, as two lists: the starred documents and the places.
 pub fn kept() -> (Vec<Location>, Vec<Location>) {
     let bookmarks = crate::bookmarks::BOOKMARKS.read();
-    let (places, starred): (Vec<_>, Vec<_>) = bookmarks
-        .items
-        .iter()
-        .partition(|bookmark| bookmark.is_dir());
+    let kept = |shown: fn(&crate::bookmarks::Bookmark) -> bool| {
+        bookmarks
+            .items
+            .iter()
+            .filter(|bookmark| shown(bookmark))
+            .map(|bookmark| bookmark.location.clone())
+            .collect()
+    };
     (
-        starred.into_iter().map(|b| b.location.clone()).collect(),
-        places.into_iter().map(|b| b.location.clone()).collect(),
+        kept(crate::bookmarks::Bookmark::is_starred_document),
+        kept(crate::bookmarks::Bookmark::is_place),
     )
 }
 
@@ -654,6 +659,7 @@ fn PalettePath(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files::Listing;
     use chrono::Local;
     use std::path::{Path, PathBuf};
 
@@ -766,7 +772,9 @@ mod tests {
         let listed = listing("/docs", &["/docs/UNREAD.md"]);
         let rows = rows_for(
             Sources {
-                files: Some(&listed),
+                files: Some(&|query: &str, limit: usize| {
+                    crate::sources::search_listing(&listed, &Query::new(query), limit)
+                }),
                 ..sources(&visits, &starred, &places)
             },
             "",
@@ -825,7 +833,9 @@ mod tests {
         let listed = listing("/work", &["/work/spec.md"]);
         let rows = rows_for(
             Sources {
-                files: Some(&listed),
+                files: Some(&|query: &str, limit: usize| {
+                    crate::sources::search_listing(&listed, &Query::new(query), limit)
+                }),
                 current: Some(&open),
                 ..sources(&visits, &starred, &[])
             },
@@ -865,7 +875,9 @@ mod tests {
         let listed = listing("/work", &["/work/docs/architecture.md"]);
         let rows = rows_for(
             Sources {
-                files: Some(&listed),
+                files: Some(&|query: &str, limit: usize| {
+                    crate::sources::search_listing(&listed, &Query::new(query), limit)
+                }),
                 ..Sources::default()
             },
             "arch",
@@ -881,7 +893,9 @@ mod tests {
         let listed = listing("/work", &["/work/docs/spec-draft.md"]);
         let rows = rows_for(
             Sources {
-                files: Some(&listed),
+                files: Some(&|query: &str, limit: usize| {
+                    crate::sources::search_listing(&listed, &Query::new(query), limit)
+                }),
                 ..sources(&visits, &starred, &places)
             },
             "spec",
@@ -897,7 +911,9 @@ mod tests {
         let listed = listing("/work", &["/work/guide.md", "/work/guidelines.md"]);
         let rows = rows_for(
             Sources {
-                files: Some(&listed),
+                files: Some(&|query: &str, limit: usize| {
+                    crate::sources::search_listing(&listed, &Query::new(query), limit)
+                }),
                 ..sources(&visits, &[], &[])
             },
             "guide",
@@ -922,7 +938,9 @@ mod tests {
         );
         let rows = rows_for(
             Sources {
-                files: Some(&listed),
+                files: Some(&|query: &str, limit: usize| {
+                    crate::sources::search_listing(&listed, &Query::new(query), limit)
+                }),
                 ..Sources::default()
             },
             "rep",
@@ -953,7 +971,9 @@ mod tests {
             .collect();
         let rows = rows_for(
             Sources {
-                files: Some(&listed),
+                files: Some(&|query: &str, limit: usize| {
+                    crate::sources::search_listing(&listed, &Query::new(query), limit)
+                }),
                 ..sources(&visits, &[], &[])
             },
             "note",

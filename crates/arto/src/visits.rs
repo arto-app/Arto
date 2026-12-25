@@ -12,13 +12,12 @@
 //! boundaries can be tested against a fixed clock.
 
 use crate::scroll_anchor::ScrollAnchor;
+use crate::sources::true_location;
 use crate::utils::data_store::{app_data_file, JsonFile, Shared};
-use crate::utils::paths::true_location;
 use arto_types::Location;
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate, Weekday};
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 use std::sync::LazyLock;
 
 /// How many visits are kept.
@@ -188,14 +187,12 @@ pub fn last_read(location: &Location) -> Option<DateTime<Local>> {
 ///
 /// A folder is not read; the documents in it are. The newest of those is what
 /// says when the reader was last there.
-pub fn last_read_under(dir: &Path) -> Option<DateTime<Local>> {
+pub fn last_read_under(dir: &Location) -> Option<DateTime<Local>> {
     VISITS
         .read()
         .items
         .iter()
-        .find(|visit| match &visit.location {
-            Location::Local(path) => path.starts_with(dir),
-        })
+        .find(|visit| crate::sources::is_within(&visit.location, dir))
         .map(|visit| visit.at)
 }
 

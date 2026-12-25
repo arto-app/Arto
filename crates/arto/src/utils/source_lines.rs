@@ -30,7 +30,19 @@ pub fn extract_source_lines(file: impl AsRef<Path>, start: u32, end: u32) -> Opt
     if start == 0 || end < start {
         return None;
     }
-    let reader = BufReader::new(File::open(file.as_ref()).ok()?);
+    lines_in(BufReader::new(File::open(file.as_ref()).ok()?), start, end)
+}
+
+/// [`extract_source_lines`] out of a source already in hand — the one the
+/// page on screen was rendered from, whatever source it came from.
+pub fn extract_text_lines(text: &str, start: u32, end: u32) -> Option<String> {
+    if start == 0 || end < start {
+        return None;
+    }
+    lines_in(text.as_bytes(), start, end)
+}
+
+fn lines_in(reader: impl BufRead, start: u32, end: u32) -> Option<String> {
     let mut result = Vec::new();
     for (idx, line) in reader.lines().enumerate() {
         let line_num = (idx as u32) + 1;
@@ -54,6 +66,18 @@ mod tests {
     use indoc::indoc;
     use std::fs;
     use tempfile::TempDir;
+
+    #[test]
+    fn lines_are_taken_out_of_text_in_hand_as_out_of_a_file() {
+        let text = "line 1\nline 2\nline 3\n";
+
+        assert_eq!(
+            extract_text_lines(text, 2, 3),
+            Some("line 2\nline 3".to_string())
+        );
+        assert_eq!(extract_text_lines(text, 0, 1), None);
+        assert_eq!(extract_text_lines(text, 5, 6), None);
+    }
 
     #[test]
     fn a_single_line_is_written_after_a_colon() {

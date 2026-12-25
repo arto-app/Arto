@@ -17,6 +17,7 @@
 use chrono::{DateTime, Utc};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -137,6 +138,12 @@ pub struct Store {
     root: PathBuf,
     /// Serializes the read-modify-write of a record across windows.
     lock: Mutex<()>,
+    /// Whether a document's highlights may be kept on this disk. They hold
+    /// the words they mark and the words around them, so a source that
+    /// keeps its text off the disk has them kept in `in_memory` alone, for
+    /// as long as the app runs.
+    persists: fn(&Location) -> bool,
+    in_memory: Mutex<HashMap<Location, Vec<Highlight>>>,
 }
 
 impl Store {
@@ -144,12 +151,22 @@ impl Store {
         Self {
             root,
             lock: Mutex::new(()),
+            persists: |document| crate::sources::capabilities(document).persist_text,
+            in_memory: Mutex::new(HashMap::new()),
         }
     }
 
     /// The highlights kept on `document`, empty when there are none or the
     /// record cannot be read.
     pub fn load(&self, document: &Location) -> Vec<Highlight> {
+        if !(self.persists)(document) {
+            return self
+                .in_memory
+                .lock()
+                .get(document)
+                .cloned()
+                .unwrap_or_default();
+        }
         fs::read(self.record_path(document))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Record>(&bytes).ok())
@@ -162,6 +179,15 @@ impl Store {
     /// goes, rather than staying as an empty file for every document ever
     /// marked once.
     pub fn save(&self, document: &Location, highlights: &[Highlight]) -> io::Result<()> {
+        if !(self.persists)(document) {
+            let mut in_memory = self.in_memory.lock();
+            if highlights.is_empty() {
+                in_memory.remove(document);
+            } else {
+                in_memory.insert(document.clone(), highlights.to_vec());
+            }
+            return Ok(());
+        }
         let path = self.record_path(document);
         if highlights.is_empty() {
             return match fs::remove_file(&path) {
@@ -458,6 +484,24 @@ mod tests {
 
     fn store(dir: &tempfile::TempDir) -> Store {
         Store::new(dir.path().to_path_buf())
+    }
+
+    #[test]
+    fn highlights_on_a_document_whose_source_keeps_no_text_on_disk_stay_in_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store {
+            persists: |_| false,
+            ..store(&dir)
+        };
+        let doc = Location::from(dir.path().join("a.md"));
+        let highlight = Highlight::new(anchor("words", 10, 3), HighlightColor::Pink);
+
+        store.save(&doc, std::slice::from_ref(&highlight)).unwrap();
+
+        assert_eq!(store.load(&doc), vec![highlight]);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        store.save(&doc, &[]).unwrap();
+        assert!(store.load(&doc).is_empty());
     }
 
     #[test]

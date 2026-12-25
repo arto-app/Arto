@@ -103,7 +103,7 @@ impl Request {
                 // The file's name alone: where it lives on this machine —
                 // the reader's name, a client's, a project's — is nothing
                 // the agent needs, and an agent may be a service elsewhere.
-                let name = block.document.name().unwrap_or_default();
+                let name = crate::sources::name(&block.document).unwrap_or_default();
                 let _ = writeln!(
                     message,
                     "The text is one {} of the Markdown document {name}. The blocks around it are given for context only.",
@@ -306,9 +306,7 @@ impl KeyBuilder {
                 .map(|length| length.to_string())
                 .unwrap_or_default(),
         );
-        match document {
-            Location::Local(path) => key.field(&path.to_string_lossy()),
-        }
+        key.field(&document.to_string());
         key
     }
 

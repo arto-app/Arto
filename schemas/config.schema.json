@@ -149,6 +149,13 @@
         "$ref": "#/$defs/Lens"
       },
       "default": []
+    },
+    "mounts": {
+      "description": "Sources of documents other than the disk, each read through a\ndriver of its own and shown in the panel below the folders.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Mount"
+      }
     }
   },
   "additionalProperties": false,
@@ -1076,6 +1083,36 @@
           "const": "document"
         }
       ]
+    },
+    "Mount": {
+      "description": "A source of documents other than the disk — a knowledge base, a wiki —\nshown in the panel and read through a driver: a program Arto starts and\nasks for the source's documents.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Unique among the mounts, made of letters, digits, `-` and `_`. The\nhistory, the stars and the highlights name the source's documents by\nit, so changing it loses them.",
+          "type": "string"
+        },
+        "label": {
+          "description": "What the panel calls the source.",
+          "type": "string"
+        },
+        "command": {
+          "description": "The driver to start: the program, then its arguments. It is run as\nis, without a shell.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "settings": {
+          "description": "Handed to the driver untouched when it starts: which workspace,\nwhich channels. What it may hold is the driver's to say."
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "command"
+      ],
+      "additionalProperties": false
     }
   }
 }

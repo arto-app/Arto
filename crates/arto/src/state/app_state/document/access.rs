@@ -29,6 +29,16 @@ impl AppState {
         F: FnOnce(&mut Document),
     {
         update_fn(&mut self.document.write());
+        *self.document_revision.write() += 1;
+    }
+
+    /// [`Self::reload_document`], asked for by the reader: what its source
+    /// holds of the document on screen is dropped, so it is asked again.
+    pub fn reload_document_afresh(&mut self) {
+        if let Some(location) = self.current_location() {
+            crate::sources::refresh(&location);
+        }
+        self.reload_document();
     }
 
     /// Read the document again from disk.

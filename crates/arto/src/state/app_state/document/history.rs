@@ -68,7 +68,7 @@ impl AppState {
         };
         tracing::debug!(%location, ?scroll, direction, "Restoring a history entry");
         self.pending_scroll_anchor.set(Some(scroll));
-        self.document.write().content = DocumentContent::File(location);
+        self.update_document(|document| document.content = DocumentContent::File(location));
         true
     }
 

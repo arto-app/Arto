@@ -2,6 +2,7 @@
 //! and what happens to the row it is on.
 
 use super::*;
+use crate::sources::ItemKind;
 use rust_i18n::t;
 
 /// Clone sidebar data needed for cursor navigation, releasing the read guard.
@@ -43,7 +44,7 @@ pub(super) fn panel_items(state: &AppState) -> Vec<crate::state::PanelRow> {
             .read()
             .items
             .iter()
-            .filter(|bookmark| !bookmark.is_dir())
+            .filter(|bookmark| bookmark.is_starred_document())
             .map(|bookmark| (crate::state::Group::Flat, bookmark.location.clone()))
             .collect(),
         // One row per document, however many of its lines link here: the
@@ -131,13 +132,8 @@ fn root_of(state: &AppState, row: &crate::state::PanelRow) -> Location {
         .unwrap_or_default();
     roots
         .into_iter()
-        .find(|(row_group, root)| {
-            row_group == group
-                && match location {
-                    Location::Local(path) => path.starts_with(root),
-                }
-        })
-        .map(|(_, root)| Location::Local(root))
+        .find(|(row_group, root)| row_group == group && crate::sources::is_within(location, root))
+        .map(|(_, root)| root)
         .unwrap_or_else(|| location.clone())
 }
 
@@ -145,7 +141,7 @@ fn root_of(state: &AppState, row: &crate::state::PanelRow) -> Location {
 pub(super) struct TreeShape {
     /// Every root the tree draws, in the order it draws them, each with the
     /// group it is drawn in.
-    roots: Vec<(crate::state::Group, std::path::PathBuf)>,
+    roots: Vec<(crate::state::Group, Location)>,
     /// The rows that are open — see [`crate::state::Sidebar::expanded_dirs`].
     expanded: std::collections::HashSet<crate::state::TreeRow>,
     show_all_files: bool,
@@ -153,23 +149,8 @@ pub(super) struct TreeShape {
 
 /// The tree's shape, if it has any root at all.
 pub(super) fn extract_sidebar_data(state: &AppState) -> Option<TreeShape> {
-    use crate::state::Group;
-
     let sidebar = state.sidebar.read();
-    // The window's own folder first, which is the order the tree draws them.
-    let roots: Vec<_> = sidebar
-        .roots
-        .temps()
-        .iter()
-        .map(|root| (Group::Current, root.clone()))
-        .chain(
-            sidebar
-                .roots
-                .places()
-                .iter()
-                .map(|root| (Group::Bookmark, root.clone())),
-        )
-        .collect();
+    let roots = sidebar.tree_roots();
     (!roots.is_empty()).then(|| TreeShape {
         roots,
         expanded: sidebar.expanded_dirs.clone(),
@@ -207,13 +188,15 @@ pub(super) fn dispatch_cursor_enter(state: &mut AppState) {
             let Some((_, location)) = state.panel_cursor.read().clone() else {
                 return;
             };
-            match &location {
-                Location::Local(path) if path.is_dir() => state.add_root(path),
-                Location::Local(path) => {
-                    if path.exists() {
-                        open_row_document(state, &location);
+            match crate::sources::kind(&location) {
+                // A folder on this disk is somewhere to stand.
+                Some(ItemKind::Container) => {
+                    if let Some(path) = crate::sources::local_path(&location) {
+                        state.add_root(path);
                     }
                 }
+                Some(ItemKind::Document | ItemKind::Both) => open_row_document(state, &location),
+                None => {}
             }
         }
         FocusedPanel::Content => {}
@@ -237,12 +220,16 @@ pub(super) fn open_panel_row(state: &mut AppState) {
     };
     let (group, location) = row.clone();
 
-    let Location::Local(path) = &location;
-    if !path.is_dir() {
-        if path.exists() {
+    match crate::sources::kind(&location) {
+        Some(ItemKind::Container) => {}
+        // A page with pages under it is read, and opened in the tree as
+        // well, so the cursor can go on into it.
+        Some(ItemKind::Both) => open_row_document(state, &location),
+        Some(ItemKind::Document) => {
             open_row_document(state, &location);
+            return;
         }
-        return;
+        None => return,
     }
 
     let root = root_of(state, &row);
@@ -269,9 +256,7 @@ pub(super) fn dispatch_cursor_collapse(state: &mut AppState) {
     };
     let (group, location) = row.clone();
     let root = root_of(state, &row);
-    let is_dir = match &location {
-        Location::Local(path) => path.is_dir(),
-    };
+    let is_dir = crate::sources::kind(&location).is_some_and(ItemKind::is_container);
     if is_dir && state.sidebar.peek().is_expanded(group, &root, &location) {
         state.toggle_directory_expansion(group, &root, &location);
         return;
@@ -332,8 +317,7 @@ pub(super) fn set_parent_of_current_file_as_root(state: &mut AppState) {
     let Some(location) = get_current_location(state) else {
         return;
     };
-    let Location::Local(file) = location;
-    let Some(parent) = file.parent() else {
+    let Some(parent) = crate::sources::local_path(&location).and_then(|file| file.parent()) else {
         return;
     };
     state.add_root(parent);

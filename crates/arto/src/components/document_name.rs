@@ -4,6 +4,22 @@ use crate::components::matched::Spans;
 use arto_types::Location;
 use dioxus::prelude::*;
 
+/// A count that moves whenever a source learns a document's name, which may
+/// be after the name was first drawn: read it where a name is drawn, so the
+/// drawing follows.
+pub fn use_names_learned() -> Signal<u64> {
+    let mut names = use_signal(|| 0u64);
+    use_future(move || async move {
+        let mut learned = crate::sources::names_changed();
+        while let Ok(()) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =
+            learned.recv().await
+        {
+            *names.write() += 1;
+        }
+    });
+    names
+}
+
 /// `samples/README.md`, with the folder set a step quieter than the file.
 ///
 /// The folder is only there to tell two documents of one name apart; at the
@@ -23,6 +39,7 @@ use dioxus::prelude::*;
 /// plain text it always was.
 #[component]
 pub fn DocumentName(location: Location, #[props(default)] query: String) -> Element {
+    let _ = use_names_learned()();
     let (folder, name) = crate::utils::paths::split_name(&location);
 
     let query = crate::fuzzy::Query::new(&query);

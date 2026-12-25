@@ -170,9 +170,9 @@ fn describe_window(key: WindowKey, state: &AppState) -> WindowState {
             .document
             .read()
             .location()
-            .map(|location| match location {
-                arto_types::Location::Local(path) => path.clone(),
-            }),
+            // The protocol names a document by its path, which only a file
+            // has.
+            .and_then(|location| crate::sources::local_path(location).map(Into::into)),
         theme: *state.current_theme.read(),
         scroll: ScrollPosition {
             line: anchor.line,

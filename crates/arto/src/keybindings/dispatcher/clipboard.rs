@@ -135,7 +135,7 @@ pub(crate) async fn copy_image_from_src(src: String, opaque: bool) {
     // CORS request is worse still, because a custom scheme does not take part
     // in CORS and the load simply fails. Reading it costs one encode of an
     // image somebody deliberately asked to copy.
-    let rasterize_src = if let Some(data_url) = crate::assets::images::data_url_for(&src) {
+    let rasterize_src = if let Some(data_url) = crate::assets::images::data_url_for(&src).await {
         data_url
     } else if src.starts_with("http://") || src.starts_with("https://") {
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -207,18 +207,24 @@ pub(super) fn copy_link_path_from_cursor() {
 }
 
 pub(super) fn copy_current_file_path(state: &AppState) {
-    if let Some(location) = get_current_location(state) {
-        let Location::Local(file) = location;
+    if let Some(file) = get_current_location(state)
+        .as_ref()
+        .and_then(crate::sources::local_path)
+    {
         crate::utils::clipboard::copy_text(file.to_string_lossy());
         show_action_feedback(&t!("keybindings.feedback.copied"));
     }
 }
 
 pub(super) fn copy_file_path_with_line(state: &AppState, is_range: bool) {
-    let Some(location) = get_current_location(state) else {
+    // `path:line` is for an editor, which opens files.
+    let Some(file) = get_current_location(state)
+        .as_ref()
+        .and_then(crate::sources::local_path)
+        .map(std::path::Path::to_path_buf)
+    else {
         return;
     };
-    let Location::Local(file) = location;
     spawn_detached(async move {
         let js =
             "(() => { dioxus.send(window.Arto?.contentCursor?.getSourceLineRange() ?? null); })()";
@@ -233,10 +239,17 @@ pub(super) fn copy_file_path_with_line(state: &AppState, is_range: bool) {
 }
 
 pub(super) fn copy_markdown_source(state: &AppState) {
-    let Some(location) = get_current_location(state) else {
+    // The source the page on screen was rendered from, whichever source it
+    // came from: what was read is what the lines on the page count into.
+    let Some(source) = state
+        .rendered_source
+        .peek()
+        .as_ref()
+        .filter(|rendered| state.current_location().as_ref() == Some(&rendered.location))
+        .map(|rendered| rendered.source.clone())
+    else {
         return;
     };
-    let Location::Local(file) = location;
     spawn_detached(async move {
         #[derive(serde::Deserialize)]
         struct MarkdownSourceRequest {
@@ -259,7 +272,7 @@ pub(super) fn copy_markdown_source(state: &AppState) {
         }) = eval.recv::<MarkdownSourceRequest>().await
         {
             let handle = std::thread::spawn(move || {
-                let source = crate::utils::source_lines::extract_source_lines(&file, start, end)?;
+                let source = crate::utils::source_lines::extract_text_lines(&source, start, end)?;
                 if selected_text.trim().is_empty() {
                     return Some(source);
                 }
@@ -330,13 +343,13 @@ pub(super) fn save_image_from_cursor() {
 
         match target {
             SaveImageTarget::Image { src } => {
-                std::thread::spawn(move || {
-                    // `save_image` knows `data:` and `http(s)`; the app's own
-                    // protocol resolves nowhere outside a WebView, so an image
-                    // the app serves is read here and handed over as bytes.
-                    let src = crate::assets::images::data_url_for(&src).unwrap_or(src);
-                    crate::utils::image::save_image(&src);
-                });
+                // `save_image` knows `data:` and `http(s)`; the app's own
+                // protocol resolves nowhere outside a WebView, so an image
+                // the app serves is read here and handed over as bytes.
+                let src = crate::assets::images::data_url_for(&src)
+                    .await
+                    .unwrap_or(src);
+                std::thread::spawn(move || crate::utils::image::save_image(&src));
             }
             SaveImageTarget::Math => {
                 save_special_block_from_cursor("mathElement").await;

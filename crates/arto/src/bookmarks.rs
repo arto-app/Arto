@@ -7,15 +7,15 @@
 //! two halves of this one, told apart by what the location points at.
 //!
 //! Every location that goes in is repaired to the spelling its own folders use
-//! ([`crate::utils::paths::true_location`]), because everything asked of this
+//! ([`crate::sources::true_location`]), because everything asked of this
 //! list — is it bookmarked, remove it, move it beside that one — compares
 //! paths, and a caller that spelled one differently gets "no" to all of them.
 //!
 //! [`BOOKMARKS`] announces every change; every window listens, because the
 //! list is the app's, not a window's.
 
+use crate::sources::{true_location, ItemKind};
 use crate::utils::data_store::{app_data_file, JsonFile, Shared};
-use crate::utils::paths::true_location;
 use arto_types::Location;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -49,18 +49,48 @@ impl Bookmark {
         }
     }
 
-    /// Check if this bookmark points to a directory
-    pub fn is_dir(&self) -> bool {
-        match &self.location {
-            Location::Local(path) => path.is_dir(),
-        }
+    /// Whether this bookmark is one of the places: a folder on this disk,
+    /// which the tree can be rooted at.
+    pub fn is_place(&self) -> bool {
+        self.shelf() == Shelf::Places
+    }
+
+    /// Whether this bookmark is one of the starred documents.
+    pub fn is_starred_document(&self) -> bool {
+        self.shelf() == Shelf::Starred
+    }
+
+    fn shelf(&self) -> Shelf {
+        shelf(
+            crate::sources::kind(&self.location),
+            crate::sources::local_path(&self.location).is_some(),
+        )
     }
 
     /// Check if the bookmarked document or directory exists
     pub fn exists(&self) -> bool {
-        match &self.location {
-            Location::Local(path) => path.exists(),
-        }
+        crate::sources::kind(&self.location).is_some()
+    }
+}
+
+/// Which list a bookmark is shown in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shelf {
+    Places,
+    Starred,
+    /// A container that is no folder here and cannot be read: nowhere.
+    Neither,
+}
+
+/// The list a bookmark of `kind` belongs in: a folder on this disk is a
+/// place; anything that can be read — a page with pages under it too — is
+/// a starred document; one that has gone is still a starred row, drawn as
+/// missing, so it can be taken off.
+fn shelf(kind: Option<ItemKind>, local: bool) -> Shelf {
+    match kind {
+        Some(ItemKind::Container) if local => Shelf::Places,
+        Some(ItemKind::Container) => Shelf::Neither,
+        Some(ItemKind::Document | ItemKind::Both) | None => Shelf::Starred,
     }
 }
 
@@ -84,10 +114,8 @@ impl Bookmarks {
     pub fn places(&self) -> Vec<PathBuf> {
         self.items
             .iter()
-            .filter(|bookmark| bookmark.is_dir())
-            .map(|bookmark| match &bookmark.location {
-                Location::Local(path) => path.clone(),
-            })
+            .filter(|bookmark| bookmark.is_place())
+            .filter_map(|bookmark| crate::sources::local_path(&bookmark.location).map(Into::into))
             .collect()
     }
 
@@ -374,6 +402,15 @@ mod tests {
 
         assert!(!bookmarks.replace(&local("/b"), local("/c")));
         assert_eq!(paths(&bookmarks), vec!["/a"]);
+    }
+
+    #[test]
+    fn a_folder_here_is_a_place_and_anything_readable_is_starred() {
+        assert_eq!(shelf(Some(ItemKind::Container), true), Shelf::Places);
+        assert_eq!(shelf(Some(ItemKind::Document), true), Shelf::Starred);
+        assert_eq!(shelf(Some(ItemKind::Both), false), Shelf::Starred);
+        assert_eq!(shelf(Some(ItemKind::Container), false), Shelf::Neither);
+        assert_eq!(shelf(None, true), Shelf::Starred);
     }
 
     #[test]

@@ -13,6 +13,8 @@ sidebar:
     remove_from_places: "Remove from Places"
     add_to_places: "Add to Places"
     reveal_in_finder: "Reveal in Finder"
+    open_in_browser: "Open in Browser"
+    copy_link: "Copy Link"
     reload: "Reload"
   rail:
     places: "Places"
@@ -26,13 +28,14 @@ sidebar:
     add_folder: "Add folder…"
     change_folder: "Change this window's folder"
     no_folder: "Not in a folder yet"
-    unknown: "Unknown"
+    loading: "Loading…"
   links:
     heading: "Linked from"
     open_document: "Open a document to see what links to it"
     open_folder: "Open a folder to see what links here"
     scanning: "Scanning…"
     none: "No backlinks"
+    not_looked_for: "Links are not looked for in this source"
     partial: "Only part of this folder was searched"
     line: "Line %{line}"
   recent:
@@ -45,6 +48,8 @@ sidebar:
     go_up: "Go up to the folder above"
     make_root: "Make this the window's folder"
     copy_path: "Copy full path"
+    copy_link: "Copy link"
+    open_in_browser: "Open in browser"
     forget: "Forget"
     remove_from_places: "Remove from Places"
     remove_from_starred: "Remove from Starred"

@@ -27,6 +27,7 @@ windows-console = []
 anyhow.workspace = true
 arboard = "3.6.1"
 arto-config.workspace = true
+arto-driver.workspace = true
 arto-lsp.workspace = true
 arto-mcp.workspace = true
 arto-keybindings.workspace = true
@@ -49,7 +50,7 @@ keyring = "4.2"
 notify-debouncer-full = "0.8.0"
 open = "5.4.3"
 parking_lot = "0.13"
-percent-encoding = "2.3"
+percent-encoding.workspace = true
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 serde.workspace = true
 serde_json.workspace = true

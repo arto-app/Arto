@@ -1,87 +1,24 @@
 use dioxus::prelude::*;
 use rust_i18n::t;
-use std::cmp::Ordering;
-use std::fs;
-use std::path::PathBuf;
 
 use arto_types::Location;
 
-use super::context_menu::{open_row_context_menu, SidebarItemKind, SidebarRowRole};
+use super::context_menu::{open_tree_row_context_menu, SidebarItemKind, SidebarRowRole};
 use crate::components::icon::{Icon, IconName};
 use crate::components::reorder::{drop_class, drop_side, DragRow};
 use crate::components::sidebar::row_actions::RowActions;
+use crate::sources::{Item, Listing};
+use crate::state::sidebar_cursor::shown_in_tree;
 use crate::state::{AppState, FocusedPanel, Group};
-use crate::utils::file::is_markdown_file;
-use crate::watcher::{use_watch, FILE_WATCHER};
-
-/// A directory entry with pre-computed file type from `readdir()`.
-///
-/// On macOS/APFS, `DirEntry::file_type()` reads the `d_type` field from the
-/// `readdir()` result without issuing a `stat()` syscall. This avoids triggering
-/// macOS TCC permission dialogs for protected directories (e.g. ~/Music).
-struct FileEntry {
-    path: PathBuf,
-    is_dir: bool,
-}
-
-// Sort entries: directories first, then files, both alphabetically
-fn sort_entries(items: &mut [FileEntry]) {
-    items.sort_by(|a, b| match (a.is_dir, b.is_dir) {
-        (true, false) => Ordering::Less,
-        (false, true) => Ordering::Greater,
-        _ => a.path.file_name().cmp(&b.path.file_name()),
-    });
-}
-
-// Read and sort directory entries using DirEntry::file_type() to avoid stat() calls
-fn read_sorted_entries(path: &PathBuf) -> Vec<FileEntry> {
-    match fs::read_dir(path) {
-        Ok(entries) => {
-            let mut items: Vec<_> = entries
-                .filter_map(|e| e.ok())
-                .filter_map(|e| {
-                    let file_type = match e.file_type() {
-                        Ok(ft) => ft,
-                        Err(err) => {
-                            tracing::debug!(?err, path = ?e.path(), "Skipping inaccessible entry");
-                            return None;
-                        }
-                    };
-                    // For symlinks, follow with metadata() to resolve actual type
-                    let is_dir = if file_type.is_symlink() {
-                        match fs::metadata(e.path()) {
-                            Ok(m) => m.is_dir(),
-                            Err(err) => {
-                                tracing::debug!(?err, path = ?e.path(), "Failed to resolve symlink");
-                                false
-                            }
-                        }
-                    } else {
-                        file_type.is_dir()
-                    };
-                    Some(FileEntry {
-                        path: e.path(),
-                        is_dir,
-                    })
-                })
-                .collect();
-            sort_entries(&mut items);
-            items
-        }
-        Err(err) => {
-            tracing::error!("Failed to read directory {:?}: {}", path, err);
-            vec![]
-        }
-    }
-}
+use crate::watcher::use_watch;
 
 #[component]
 pub fn FileExplorer() -> Element {
     let mut state = use_context::<AppState>();
     // Memos rather than plain reads: each root's watcher must restart only when
     // the set of roots changes, not on every other sidebar field update.
-    let places = use_memo(move || state.sidebar.read().roots.places().to_vec());
-    let temps = use_memo(move || state.sidebar.read().roots.temps().to_vec());
+    let places = use_memo(move || state.sidebar.read().roots_of(Group::Bookmark));
+    let temps = use_memo(move || state.sidebar.read().roots_of(Group::Current));
     // Refresh counter to force DirectoryTree re-render. Sourced from AppState
     // (not a local signal) so the hoisted context menu's "Reload" action can
     // trigger a refresh from outside this subtree.
@@ -128,6 +65,18 @@ pub fn FileExplorer() -> Element {
                 }
             }
 
+            // What sources put in the panel of their own accord, each a
+            // group of its own under the name it was given.
+            for root in crate::sources::extra_roots() {
+                RootGroup {
+                    key: "{root.id}",
+                    label: root.label.clone(),
+                    roots: vec![root.location.clone()],
+                    group: Group::Source(root.id),
+                    refresh_counter,
+                }
+            }
+
             // A folder chosen through a dialog is a deliberate act, so it
             // becomes a place — bookmarking it and rooting the tree at it are
             // the same thing.
@@ -166,7 +115,7 @@ fn panel_cursor_on(state: &AppState, group: Group, row: &Location) -> bool {
 #[component]
 fn RootGroup(
     label: String,
-    roots: Vec<PathBuf>,
+    roots: Vec<Location>,
     /// Which of the tree's groups these roots are drawn in.
     group: Group,
     refresh_counter: Signal<u32>,
@@ -178,8 +127,8 @@ fn RootGroup(
     #[props(default = false)]
     reorderable: bool,
 ) -> Element {
-    let mut dragging = use_signal(|| None::<DragRow>);
-    let mut drop_target = use_signal(|| None::<DragRow>);
+    let mut dragging = use_signal(|| None::<DragRow<Location>>);
+    let mut drop_target = use_signal(|| None::<DragRow<Location>>);
 
     rsx! {
         div {
@@ -200,7 +149,7 @@ fn RootGroup(
 
         for (index, root) in roots.into_iter().enumerate() {
             RootSubtree {
-                key: "{root.display()}",
+                key: "{root}",
                 root: root.clone(),
                 group,
                 refresh_counter,
@@ -219,11 +168,7 @@ fn RootGroup(
                     if let (Some((from, moved)), Some((to, target))) =
                         (dragging.take(), drop_target.take())
                     {
-                        crate::bookmarks::move_bookmark(
-                            &Location::from(moved),
-                            &Location::from(target),
-                            from < to,
-                        );
+                        crate::bookmarks::move_bookmark(&moved, &target, from < to);
                     }
                 },
             }
@@ -234,7 +179,7 @@ fn RootGroup(
 /// A root and everything shown under it.
 #[component]
 fn RootSubtree(
-    root: PathBuf,
+    root: Location,
     /// Which of the tree's groups this row is drawn in.
     group: Group,
     refresh_counter: Signal<u32>,
@@ -247,8 +192,8 @@ fn RootSubtree(
     /// Which side of this row a dragged one would land on, when it is the row
     /// being rested on.
     drop_side: Option<bool>,
-    on_drag_start: EventHandler<DragRow>,
-    on_drag_over: EventHandler<DragRow>,
+    on_drag_start: EventHandler<DragRow<Location>>,
+    on_drag_over: EventHandler<DragRow<Location>>,
     on_drag_leave: EventHandler<()>,
     on_drag_end: EventHandler<()>,
 ) -> Element {
@@ -259,14 +204,14 @@ fn RootSubtree(
     });
     use_directory_watcher(watched.into(), refresh_counter);
 
-    let name = root
-        .file_name()
-        .and_then(|n| n.to_str())
-        .map(str::to_string)
-        .unwrap_or_else(|| root.display().to_string());
-    let row = Location::from(&root);
+    let name = crate::sources::name(&root).unwrap_or_else(|| root.to_string());
+    let row = root.clone();
     let is_expanded = state.sidebar.read().is_expanded(group, &row, &row);
-    let subtree_root = root.clone();
+    // A root is what its source says it is, like any other row: a folder,
+    // a document, or a page with pages under it. Until the source has said,
+    // it is a folder, whose opening asks.
+    let kind = crate::sources::kind(&root).unwrap_or(crate::sources::ItemKind::Container);
+    let (reads, opens) = (kind.is_document(), kind.is_container());
 
     rsx! {
         // A root is a row of the tree it heads, drawn by the tree's own rules:
@@ -318,38 +263,57 @@ fn RootSubtree(
                     } else {
                         SidebarRowRole::CurrentRoot
                     };
-                    open_row_context_menu(state, &row, SidebarItemKind::Directory, role, &evt);
+                    let kind = if reads {
+                        SidebarItemKind::File
+                    } else {
+                        SidebarItemKind::Directory
+                    };
+                    open_tree_row_context_menu(state, (group, &row), &row, kind, role, &evt);
                 }
             },
             onclick: {
                 let row = row.clone();
-                move |_| state.toggle_directory_expansion(group, &row, &row)
-            },
-
-            span {
-                class: if is_expanded {
-                    "left-sidebar-tree-chevron-wrapper expanded"
-                } else {
-                    "left-sidebar-tree-chevron-wrapper"
-                },
-                onclick: {
-                    let row = row.clone();
-                    move |evt: Event<MouseData>| {
-                        evt.stop_propagation();
+                move |_| {
+                    if reads {
+                        state.open_from_panel(row.clone());
+                    } else {
                         state.toggle_directory_expansion(group, &row, &row);
                     }
-                },
-                Icon {
-                    name: IconName::ChevronRight,
-                    size: 16,
-                    class: "left-sidebar-tree-chevron",
                 }
+            },
+
+            if opens {
+                span {
+                    class: if is_expanded {
+                        "left-sidebar-tree-chevron-wrapper expanded"
+                    } else {
+                        "left-sidebar-tree-chevron-wrapper"
+                    },
+                    onclick: {
+                        let row = row.clone();
+                        move |evt: Event<MouseData>| {
+                            evt.stop_propagation();
+                            state.toggle_directory_expansion(group, &row, &row);
+                        }
+                    },
+                    Icon {
+                        name: IconName::ChevronRight,
+                        size: 16,
+                        class: "left-sidebar-tree-chevron",
+                    }
+                }
+            } else {
+                span { class: "left-sidebar-tree-spacer" }
             }
 
             span {
-                class: "left-sidebar-tree-dir-link",
+                class: if reads { "left-sidebar-tree-file-link" } else { "left-sidebar-tree-dir-link" },
                 Icon {
-                    name: if is_expanded { IconName::FolderOpen } else { IconName::Folder },
+                    name: match (reads, is_expanded) {
+                        (true, _) => IconName::File,
+                        (false, true) => IconName::FolderOpen,
+                        (false, false) => IconName::Folder,
+                    },
                     size: 16,
                     class: "left-sidebar-tree-icon",
                 }
@@ -381,8 +345,8 @@ fn RootSubtree(
             }
         }
 
-        if is_expanded {
-            DirectoryTree { group, root: root.clone(), path: subtree_root, refresh_counter }
+        if opens && is_expanded {
+            DirectoryTree { group, root: row.clone(), at: row.clone(), refresh_counter }
         }
     }
 }
@@ -392,26 +356,17 @@ fn DirectoryTree(
     group: Group,
     /// The root this subtree descends from, which with the group is what
     /// identifies each of its rows.
-    root: PathBuf,
-    path: PathBuf,
+    root: Location,
+    at: Location,
     refresh_counter: Signal<u32>,
 ) -> Element {
-    let entries = read_sorted_entries(&path);
+    let listing = crate::sources::listing(&at);
 
     rsx! {
         div {
             class: "left-sidebar-tree",
             key: "{refresh_counter}",
-            for entry in entries {
-                FileTreeNode {
-                    group,
-                    root: root.clone(),
-                    path: entry.path,
-                    is_dir: entry.is_dir,
-                    depth: 0,
-                    refresh_counter,
-                }
-            }
+            ListingRows { group, root, listing, depth: 0, refresh_counter }
         }
     }
 }
@@ -419,41 +374,69 @@ fn DirectoryTree(
 /// Renders the children of an expanded directory.
 ///
 /// Separated from `FileTreeNode` so that Dioxus component memoization prevents
-/// re-reading the filesystem when only unrelated state (the document, sidebar
+/// re-asking the source when only unrelated state (the document, sidebar
 /// toggles)
-/// changes — `DirectoryChildren` only re-renders when `path` or
+/// changes — `DirectoryChildren` only re-renders when `at` or
 /// `refresh_counter` actually change.
 ///
 /// **Invalidation triggers:**
-/// - `path` changes (user navigates to a different directory)
-/// - `refresh_counter` increments (file watcher detects filesystem changes)
+/// - `at` changes (user navigates to a different directory)
+/// - `refresh_counter` increments (the source says the listing changed)
 #[component]
 fn DirectoryChildren(
     group: Group,
-    root: PathBuf,
-    path: ReadSignal<PathBuf>,
+    root: Location,
+    at: ReadSignal<Location>,
     depth: usize,
     refresh_counter: Signal<u32>,
 ) -> Element {
     // Watch expanded directories only (non-recursive) to avoid broad permission access.
-    use_directory_watcher(path, refresh_counter);
+    use_directory_watcher(at, refresh_counter);
 
     // Subscribe to the signal so Dioxus re-runs this component when the
-    // counter increments (file watcher detected filesystem changes).
+    // counter increments (the source said the listing changed).
     let _ = refresh_counter.read();
-    let path = path();
-    let children = read_sorted_entries(&path);
+    let listing = crate::sources::listing(&at());
     rsx! {
-        for child in children {
-            FileTreeNode {
-                group,
-                root: root.clone(),
-                path: child.path,
-                is_dir: child.is_dir,
-                depth: depth + 1,
-                refresh_counter,
+        ListingRows { group, root, listing, depth: depth + 1, refresh_counter }
+    }
+}
+
+/// What a source listed under a row: its entries, or — while it has not
+/// answered, or when it could not — a line saying so, in the source's own
+/// words.
+#[component]
+fn ListingRows(
+    group: Group,
+    root: Location,
+    listing: Listing,
+    depth: usize,
+    refresh_counter: Signal<u32>,
+) -> Element {
+    let note = |text: String, failed: bool| {
+        rsx! {
+            div {
+                class: "left-sidebar-root-empty left-sidebar-tree-note",
+                class: if failed { "failed" },
+                style: "--tree-depth: {depth}",
+                "{text}"
             }
         }
+    };
+    match listing {
+        Listing::Ready(items) => rsx! {
+            for item in items {
+                FileTreeNode {
+                    group,
+                    root: root.clone(),
+                    item,
+                    depth,
+                    refresh_counter,
+                }
+            }
+        },
+        Listing::Loading => note(t!("sidebar.explorer.loading").to_string(), false),
+        Listing::Failed(message) => note(message, true),
     }
 }
 
@@ -462,29 +445,29 @@ fn FileTreeNode(
     group: Group,
     /// The root this row descends from. A folder drawn under two roots — or
     /// in both groups — is two rows, and each opens on its own.
-    root: PathBuf,
-    path: PathBuf,
-    is_dir: bool,
+    root: Location,
+    /// What the row is, as its source listed it.
+    item: Item,
     depth: usize,
     refresh_counter: Signal<u32>,
 ) -> Element {
     let mut state = use_context::<AppState>();
 
-    let root_row = Location::from(&root);
-    let row = Location::from(&path);
+    let root_row = root.clone();
+    let row = item.location.clone();
+    // A row can be read, opened onto what is under it, or both — a page with
+    // pages under it: the row reads it, and the chevron opens it.
+    let is_dir = item.kind.is_container();
+    let reads = item.kind.is_document();
     let is_expanded = state.sidebar.read().is_expanded(group, &root_row, &row);
     let show_all_files = state.sidebar.read().show_all_files;
 
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .map(str::to_string)
-        .unwrap_or_else(|| t!("sidebar.explorer.unknown").to_string());
+    let name = item.name.clone();
 
-    let is_markdown = !is_dir && is_markdown_file(&path);
+    let is_markdown = item.kind.is_document() && item.markdown;
 
     // Hide non-markdown files if show_all_files is disabled
-    if !show_all_files && !is_dir && !is_markdown {
+    if !shown_in_tree(&item, show_all_files) {
         return rsx! {};
     }
 
@@ -502,14 +485,21 @@ fn FileTreeNode(
     // the menu lives outside this `refresh_counter`-keyed subtree, a watcher
     // remount can no longer unmount an open menu.
     let handle_context_menu = {
-        let row = row.clone();
+        let (row, root_row) = (row.clone(), root_row.clone());
         move |evt: Event<MouseData>| {
-            let kind = if is_dir {
-                SidebarItemKind::Directory
-            } else {
+            let kind = if reads {
                 SidebarItemKind::File
+            } else {
+                SidebarItemKind::Directory
             };
-            open_row_context_menu(state, &row, kind, SidebarRowRole::Entry, &evt);
+            open_tree_row_context_menu(
+                state,
+                (group, &root_row),
+                &row,
+                kind,
+                SidebarRowRole::Entry,
+                &evt,
+            );
         }
     };
 
@@ -532,18 +522,17 @@ fn FileTreeNode(
                     let root_row = root_row.clone();
                     let row = row.clone();
                     move |_| {
-                        // Click anywhere on the row: open file (files) or toggle expansion (directories)
-                        if is_dir {
-                            state.toggle_directory_expansion(group, &root_row, &row);
-                        } else {
+                        // Click anywhere on the row: open what can be read, or toggle expansion
+                        if reads {
                             state.open_from_panel(row.clone());
+                        } else {
+                            state.toggle_directory_expansion(group, &root_row, &row);
                         }
                     }
                 },
 
-                // Directory: chevron and folder+label both toggle expansion
+                // Chevron: click to expand/collapse
                 if is_dir {
-                    // Chevron: click to expand/collapse
                     span {
                         class: if is_expanded {
                             "left-sidebar-tree-chevron-wrapper expanded"
@@ -564,8 +553,12 @@ fn FileTreeNode(
                             class: "left-sidebar-tree-chevron",
                         }
                     }
+                } else {
+                    span { class: "left-sidebar-tree-spacer" }
+                }
 
-                    // Folder icon + label: click to expand/collapse
+                // Folder icon + label: click to expand/collapse
+                if !reads {
                     span {
                         class: "left-sidebar-tree-dir-link",
                         onclick: {
@@ -587,8 +580,7 @@ fn FileTreeNode(
                         }
                     }
                 } else {
-                    // File: spacer + icon + label, click to open
-                    span { class: "left-sidebar-tree-spacer" }
+                    // File: icon + label, click to open
                     span {
                         class: "left-sidebar-tree-file-link",
                         onclick: {
@@ -624,17 +616,17 @@ fn FileTreeNode(
             // filesystem) when only unrelated state changes (the document, sidebar
             // toggles, etc.).
             if is_dir && is_expanded {
-                DirectoryChildren { group, root: root.clone(), path: path.clone(), depth, refresh_counter }
+                DirectoryChildren { group, root: root.clone(), at: row.clone(), depth, refresh_counter }
             }
         }
     }
 }
 
-/// Hook to watch a directory for file system changes and trigger refresh
-fn use_directory_watcher(directory: ReadSignal<PathBuf>, mut refresh_counter: Signal<u32>) {
+/// Hook to listen for changes to what is under a container, and refresh
+fn use_directory_watcher(directory: ReadSignal<Location>, mut refresh_counter: Signal<u32>) {
     use_watch(
         directory,
-        |path| FILE_WATCHER.watch_directory_non_recursive(path),
+        |at| crate::sources::watch_listing(&at),
         move |_| {
             tracing::trace!(directory = ?*directory.peek(), "Directory changed, triggering refresh");
             refresh_counter.set(refresh_counter() + 1);

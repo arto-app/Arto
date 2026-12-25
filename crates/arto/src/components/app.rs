@@ -238,8 +238,11 @@ pub fn App(
         crate::ipc::report_window_state(window().id());
     });
 
-    // Keep the window title on the document being read
+    // Keep the window title on the document being read, under the name its
+    // source may learn only after it is open.
+    let names_learned = crate::components::document_name::use_names_learned();
     use_effect(move || {
+        let _ = names_learned();
         let title =
             crate::utils::window_title::generate_window_title(&state.document.read().content);
         window().set_title(&title);

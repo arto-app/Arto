@@ -233,8 +233,9 @@ impl Query {
     /// [`Self::rank_path`] for a document wherever it is: a file is ranked
     /// by its path.
     pub fn rank_location(&self, location: &Location) -> Option<Rank> {
-        match location {
-            Location::Local(path) => self.rank_path(path),
+        match crate::sources::local_path(location) {
+            Some(path) => self.rank_path(path),
+            None => self.rank_path(Path::new(&crate::utils::paths::short_name(location))),
         }
     }
 
