@@ -95,6 +95,7 @@ pub enum Action {
     FilePreferences,
     FileRevealInFinder,
     FilePrint,
+    FileExportPdf,
 
     // App (4) — MenuId: About, GoToHomepage + keyboard-only help overlay
     AppAbout,
@@ -262,6 +263,7 @@ pub const ACTION_GROUPS: &[(&str, &[Action])] = &[
             Action::FilePreferences,
             Action::FileRevealInFinder,
             Action::FilePrint,
+            Action::FileExportPdf,
         ],
     ),
     (
@@ -398,6 +400,7 @@ impl Action {
             Self::FilePreferences => "Preferences\u{2026}",
             Self::FileRevealInFinder => "Reveal in Finder",
             Self::FilePrint => "Print\u{2026}",
+            Self::FileExportPdf => "Export as PDF\u{2026}",
 
             // App
             Self::AppAbout => "About Arto",
@@ -466,6 +469,7 @@ pub const COMMAND_ACTIONS: &[Action] = &[
     Action::FilePreferences,
     Action::FileRevealInFinder,
     Action::FilePrint,
+    Action::FileExportPdf,
     Action::AppAbout,
     Action::AppQuit,
     Action::AppGoToHomepage,
@@ -501,6 +505,7 @@ pub const MENU_ACTIONS: &[Action] = &[
     Action::FileRevealInFinder,
     Action::WindowClose,
     Action::FilePrint,
+    Action::FileExportPdf,
     Action::FilePreferences,
     Action::AppAbout,
     Action::SearchOpen,
@@ -629,6 +634,7 @@ action_strings! {
     FilePreferences => "file.preferences",
     FileRevealInFinder => "file.reveal_in_finder",
     FilePrint => "file.print",
+    FileExportPdf => "file.export_pdf",
     AppAbout => "app.about",
     AppQuit => "app.quit",
     AppGoToHomepage => "app.go_to_homepage",
@@ -694,7 +700,7 @@ mod tests {
 
     #[test]
     fn all_actions_count() {
-        assert_eq!(all_actions().len(), 101);
+        assert_eq!(all_actions().len(), 102);
     }
 
     #[test]

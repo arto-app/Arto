@@ -46,3 +46,24 @@ export function restorePrint(): void {
   setCurrentTheme(printSavedTheme);
   printSavedTheme = null;
 }
+
+const PDF_ATTRIBUTE = "data-arto-pdf";
+
+/**
+ * Draw everything and have the print stylesheet keep the reader's theme.
+ *
+ * Resolves to the colour behind the page as red, green and blue. The page
+ * cannot paint it into the margins, so whoever writes the file has to.
+ */
+export async function beginPdf(): Promise<[number, number, number]> {
+  await viewportQueue.flush();
+  document.documentElement.setAttribute(PDF_ATTRIBUTE, "");
+  const background = getComputedStyle(document.body).backgroundColor;
+  const [red, green, blue, alpha = 1] = (background.match(/[\d.]+/g) ?? []).map(Number);
+  return blue === undefined || alpha === 0 ? [255, 255, 255] : [red, green, blue];
+}
+
+/** Give the print stylesheet back to the print dialog. */
+export function endPdf(): void {
+  document.documentElement.removeAttribute(PDF_ATTRIBUTE);
+}

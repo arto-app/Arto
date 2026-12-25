@@ -69,6 +69,7 @@ keybindings:
       preferences: "設定"
       reveal_in_finder: "Finder に表示"
       print: "プリント"
+      export_pdf: "PDF として書き出す"
     app:
       about: "Arto について"
       quit: "Arto を終了"
@@ -159,3 +160,5 @@ keybindings:
     bookmark_removed: "スターを外しました"
     select_text_to_highlight: "ハイライトするテキストを選択してください"
     highlight_not_kept: "ハイライトを保存できませんでした"
+    pdf_saved: "PDF を保存しました"
+    pdf_not_saved: "PDF を保存できませんでした"
