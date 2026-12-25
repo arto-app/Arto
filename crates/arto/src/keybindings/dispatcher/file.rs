@@ -31,6 +31,10 @@ pub(super) fn print_current(state: &AppState) {
     crate::utils::print::print_window(get_current_location(state));
 }
 
+pub(super) fn export_current_as_pdf(state: &AppState) {
+    crate::utils::print::export_pdf(get_current_location(state));
+}
+
 pub(crate) fn pick_markdown_file() -> Option<std::path::PathBuf> {
     use rfd::FileDialog;
     FileDialog::new()

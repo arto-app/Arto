@@ -1,11 +1,8 @@
 name: "CI"
 
-# The fast lane. Every pull request gets the checks that finish in minutes
-# (frontend, Rust per OS, flake evaluation, docs, workflow lint) plus one
-# bundle per OS — macOS, Linux and Windows — so a reviewer can download and
-# run the change on their own machine. The arm64 legs and the from-scratch
-# Nix build run on pushes to main and on demand, or on a pull request that
-# touches what they verify.
+# Routine PR and main checks, including packaging and Darwin cross-linking,
+# run on Linux. Native runtime/packaging checks are explicitly requested in
+# native.yml and bundle.yml, or run as part of a release.
 #
 # `ci` at the bottom is the single job to require in branch protection: it
 # always runs and fails if anything it depends on failed.
@@ -49,10 +46,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
-          all='["macos","ubuntu","ubuntu-arm64","windows","windows-arm64"]'
-          # One leg per OS: what a pull request has to produce so the change
-          # can be downloaded and run on macOS, Linux and Windows.
-          native='["macos","ubuntu","windows"]'
+          all='["ubuntu","ubuntu-arm64"]'
+          # One Linux bundle normally; packaging changes also exercise ARM64.
+          native='["ubuntu"]'
           if [ "$EVENT" != "pull_request" ]; then
             {
               echo "code=true"
@@ -151,9 +147,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: macos, os: blacksmith-6vcpu-macos-15 }
           - { target: ubuntu, os: blacksmith-4vcpu-ubuntu-2404 }
-          - { target: windows, os: blacksmith-4vcpu-windows-2025 }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -204,6 +198,30 @@ jobs:
         run: just arto::machete
       - uses: ./.github/actions/age-proof-cargo-cache
 
+  darwin:
+    needs: [changes, frontend]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: frontend-assets
+          path: crates
+      - uses: cachix/install-nix-action@v32
+      - uses: nicknovitski/nix-develop@v1
+        with:
+          arguments: .#cross
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: darwin-cross
+      - run: just darwin
+
   # Evaluate every flake output without building. Catches a source fileset
   # that names a moved file, a missing attribute, or a broken devShell in a
   # minute or two; the full build is the separate nix workflow.
@@ -216,7 +234,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: nixbuild/nix-quick-install-action@v35
+      - uses: nixbuild/nix-quick-install-action@v36
       - run: nix flake check --no-build --all-systems
       # The Nix half of `just fmt-check`, which the rust legs leave out.
       - run: nix fmt -- --check flake.nix
@@ -250,7 +268,7 @@ jobs:
       - uses: raven-actions/actionlint@v2
       # Policy in .github/zizmor.yml. Findings below "low" are advice
       # (self-repository syntax, superfluous actions), not failures.
-      - uses: zizmorcore/zizmor-action@v0.8.1
+      - uses: zizmorcore/zizmor-action@v0.9.2
         with:
           advanced-security: false
           min-severity: low
@@ -276,7 +294,7 @@ jobs:
   # The one status to require. Skipped jobs are fine (a docs-only change has
   # no Rust to build); failed or cancelled ones are not.
   ci:
-    needs: [changes, frontend, rust, flake-eval, docs, workflows, bundle, nix]
+    needs: [changes, frontend, rust, darwin, flake-eval, docs, workflows, bundle, nix]
     if: always()
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 5
