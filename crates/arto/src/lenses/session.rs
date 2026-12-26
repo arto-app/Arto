@@ -193,11 +193,36 @@ pub(crate) async fn run_jobs(
     runner: Runner,
     mut report: impl FnMut(Job, Result<String, AnswerError>),
 ) {
+    run_jobs_by(
+        jobs,
+        runner,
+        async |_| true,
+        |finished| {
+            for (job, answer) in finished {
+                report(job, answer);
+            }
+        },
+    )
+    .await;
+}
+
+/// [`run_jobs`] whose line can change: `arrange` puts the waiting jobs in the
+/// order they should start in each time there is room for more, or ends the
+/// run with `false`. Jobs that finished together are reported together.
+pub(crate) async fn run_jobs_by(
+    jobs: Vec<Job>,
+    runner: Runner,
+    mut arrange: impl AsyncFnMut(&mut VecDeque<Job>) -> bool,
+    mut report: impl FnMut(Vec<(Job, Result<String, AnswerError>)>),
+) {
     let mut waiting: VecDeque<Job> = jobs.into();
     let mut running = JoinSet::new();
     let concurrency = runner.concurrency.max(1);
 
     loop {
+        if !waiting.is_empty() && !arrange(&mut waiting).await {
+            return;
+        }
         while running.len() < concurrency {
             let Some(job) = waiting.pop_front() else {
                 break;
@@ -208,12 +233,14 @@ pub(crate) async fn run_jobs(
                 (job, answer)
             });
         }
-        let Some(finished) = running.join_next().await else {
+        let Some(first) = running.join_next().await else {
             return;
         };
-        if let Ok((job, answer)) = finished {
-            report(job, answer);
-        }
+        let finished: Vec<_> = std::iter::once(first)
+            .chain(std::iter::from_fn(|| running.try_join_next()))
+            .filter_map(Result::ok)
+            .collect();
+        report(finished);
     }
 }
 
@@ -313,6 +340,49 @@ mod tests {
             answer.as_ref().unwrap_err().to_string().contains("nope"),
             "{answer:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn waiting_jobs_start_in_the_order_they_are_put_in_last() {
+        let jobs = ["a", "b", "c", "d"].iter().map(|id| job(id, "")).collect();
+        let mut asked = 0;
+        let mut finished = Vec::new();
+
+        run_jobs_by(
+            jobs,
+            runner("cat", 1, None),
+            async |waiting| {
+                asked += 1;
+                if asked == 2 {
+                    waiting.make_contiguous().reverse();
+                }
+                true
+            },
+            |jobs| finished.extend(jobs.into_iter().map(|(job, _)| job.id)),
+        )
+        .await;
+
+        assert_eq!(finished, ["a", "d", "c", "b"]);
+    }
+
+    #[tokio::test]
+    async fn a_run_that_is_over_starts_nothing_more() {
+        let jobs = ["a", "b", "c"].iter().map(|id| job(id, "")).collect();
+        let mut asked = 0;
+        let mut finished = Vec::new();
+
+        run_jobs_by(
+            jobs,
+            runner("cat", 1, None),
+            async |_| {
+                asked += 1;
+                asked < 2
+            },
+            |jobs| finished.extend(jobs.into_iter().map(|(job, _)| job.id)),
+        )
+        .await;
+
+        assert_eq!(finished, ["a"]);
     }
 
     #[tokio::test]

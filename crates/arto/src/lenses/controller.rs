@@ -24,7 +24,7 @@ use page::*;
 use parking_lot::Mutex;
 use policy::*;
 use rust_i18n::t;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
@@ -944,16 +944,8 @@ async fn by_block(run: Run<'_>, blocks: &[PageBlock]) {
     let mut jobs = page_block_jobs(&run, blocks);
     let local = run.lens.translation.is_some();
     if local {
-        jobs.sort_by(|a, b| {
-            let distance = |job: &Job| {
-                job.id
-                    .parse::<usize>()
-                    .ok()
-                    .and_then(|index| blocks.get(index))
-                    .map_or(0.0, |block| block.distance)
-            };
-            distance(a).total_cmp(&distance(b))
-        });
+        let distances: Vec<f64> = blocks.iter().map(|block| block.distance).collect();
+        sort_by_distance(&mut jobs, &distances);
     }
     run.update(|lens_run| lens_run.total = jobs.len());
 
@@ -971,42 +963,50 @@ async fn by_block(run: Run<'_>, blocks: &[PageBlock]) {
         in_order.ready(job, Some(html), stale);
     }
     in_order.reveal(&run);
-    let mut report = |job: Job, answer: Result<String, session::AnswerError>| {
-        if let Ok(answer) = &answer {
-            kept.next.put(&slot(&job), &job.cache_key, answer);
-            kept.save();
+    let report = |finished: Vec<(Job, Result<String, session::AnswerError>)>| {
+        for (job, answer) in finished {
+            if let Ok(answer) = &answer {
+                kept.next.put(&slot(&job), &job.cache_key, answer);
+            }
+            let html = answer
+                .map_err(|error| error.translated())
+                .and_then(|answer| run.render(&answer));
+            in_order.ready(job, Some(html), false);
         }
-        let html = answer
-            .map_err(|error| error.translated())
-            .and_then(|answer| run.render(&answer));
-        in_order.ready(job, Some(html), false);
+        kept.save();
         in_order.reveal(&run);
     };
     if local {
-        let mut pending = sorted.pending;
-        let runner = run.runner();
-        while !pending.is_empty() && run.is_current() {
+        let runner = Runner {
+            concurrency: crate::builtin::TRANSLATIONS_IN_FLIGHT,
+            ..run.runner()
+        };
+        let nearest_first = async |waiting: &mut VecDeque<Job>| {
+            if !run.is_current() {
+                return false;
+            }
             let distances = page::distances(run.token).await;
-            let next = pending
-                .iter()
-                .enumerate()
-                .min_by(|(_, a), (_, b)| {
-                    let distance = |job: &Job| {
-                        job.id
-                            .parse::<usize>()
-                            .ok()
-                            .and_then(|index| distances.get(index))
-                            .copied()
-                            .unwrap_or(f64::MAX)
-                    };
-                    distance(a).total_cmp(&distance(b))
-                })
-                .map_or(0, |(index, _)| index);
-            session::run_jobs(vec![pending.remove(next)], runner.clone(), &mut report).await;
-        }
+            sort_by_distance(waiting.make_contiguous(), &distances);
+            true
+        };
+        session::run_jobs_by(sorted.pending, runner, nearest_first, report).await;
     } else {
-        session::run_jobs(sorted.pending, run.runner(), report).await;
+        session::run_jobs_by(sorted.pending, run.runner(), async |_| true, report).await;
     }
+}
+
+/// Put the jobs whose blocks are nearest the viewport first, by the distance
+/// of each block of the page; those equally near stay in document order.
+fn sort_by_distance(jobs: &mut [Job], distances: &[f64]) {
+    let distance = |job: &Job| {
+        job.id
+            .parse::<usize>()
+            .ok()
+            .and_then(|index| distances.get(index))
+            .copied()
+            .unwrap_or(f64::MAX)
+    };
+    jobs.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
 }
 
 /// One job for each of `blocks` there is prose to hand over in, named after
@@ -1096,6 +1096,22 @@ impl InOrder {
 #[cfg(test)]
 mod scheduling_tests {
     use super::*;
+
+    #[test]
+    fn the_blocks_nearest_the_viewport_come_first_and_ties_in_document_order() {
+        let lens = arto_config::Lens::built_in_translation("translate");
+        let location = Location::from(std::path::Path::new("/doc.md"));
+        let mut jobs: Vec<Job> = ["0", "1", "2", "3"]
+            .iter()
+            .map(|id| job::whole(&lens, &location, id, None, id))
+            .collect();
+
+        // The last block is one the page did not say the place of.
+        sort_by_distance(&mut jobs, &[900.0, 0.0, 0.0]);
+
+        let order: Vec<&str> = jobs.iter().map(|job| job.id.as_str()).collect();
+        assert_eq!(order, ["1", "2", "0", "3"]);
+    }
 
     #[test]
     fn local_answers_do_not_wait_for_an_earlier_uncached_block() {
