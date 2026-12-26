@@ -1,7 +1,21 @@
 name: Native verification
 
+# Run on request what no Linux job can: the tests on macOS and Windows, and
+# with `bundle` their installers. Formatting and the lints of the code every
+# system compiles are left to ci.yml.
+
 on:
   workflow_dispatch:
+    inputs:
+      os:
+        description: Systems to verify
+        type: choice
+        options: [all, macos, windows]
+        default: all
+      bundle:
+        description: Also build the installers of those systems
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,7 +34,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [blacksmith-6vcpu-macos-15, blacksmith-4vcpu-windows-2025]
+        os: >-
+          ${{ fromJSON(
+            inputs.os == 'macos' && '["blacksmith-6vcpu-macos-15"]' ||
+            inputs.os == 'windows' && '["blacksmith-4vcpu-windows-2025"]' ||
+            '["blacksmith-6vcpu-macos-15","blacksmith-4vcpu-windows-2025"]'
+          ) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -30,9 +49,15 @@ jobs:
           tools: cargo-nextest
       - uses: Swatinem/rust-cache@v2
       - run: just frontend::setup frontend::assets
-      - run: just arto::fmt-check arto::check arto::test-ci
+      - run: just arto::check arto::test-ci
 
   bundle:
+    if: inputs.bundle
     uses: ./.github/workflows/bundle.yml
     with:
-      targets: '["macos","windows","windows-arm64"]'
+      targets: >-
+        ${{
+          inputs.os == 'macos' && '["macos"]' ||
+          inputs.os == 'windows' && '["windows","windows-arm64"]' ||
+          '["macos","windows","windows-arm64"]'
+        }}

@@ -117,5 +117,5 @@ macos-release-identity folder:
 # Compile and link macOS Rust code/tests and the Quick Look C ABI, without
 # executing them. Build frontend assets first (CI downloads its artifact).
 darwin:
-  cargo zigbuild --locked --workspace --all-targets --target aarch64-apple-darwin
-  cargo zigbuild --locked -p arto-page --lib --no-default-features --features ffi --target aarch64-apple-darwin
+  cargo build --locked --workspace --all-targets --target aarch64-apple-darwin
+  cargo build --locked -p arto-page --lib --no-default-features --features ffi --target aarch64-apple-darwin

@@ -409,16 +409,39 @@
           let
             pkgs = pkgsFor system;
             rust = rustFor pkgs;
+            llvm = pkgs.llvmPackages;
+            # The compiler without its Nix wrapper, which would add the host's
+            # headers and libraries: everything here comes from Apple's SDK.
+            # Options from a configuration file, as clang does not warn there
+            # of one a call has no use for, such as the linker of a compile.
+            clangConfig = pkgs.writeText "darwin-clang.cfg" ''
+              --target=arm64-apple-darwin
+              -resource-dir ${llvm.clang}/resource-root
+              -fuse-ld=lld
+              -B${llvm.lld}/bin
+            '';
+            clangFor =
+              name:
+              pkgs.writeShellScript "darwin-${name}" ''
+                exec ${llvm.clang-unwrapped}/bin/${name} --config=${clangConfig} "$@"
+              '';
           in
-          # Compile and link on Linux; runtime and packaging require native CI.
+          # Compile and link for macOS on Linux; running and packaging need a
+          # Mac. Not cargo-zigbuild: zig links a C++ runtime of its own into the
+          # app and stamps it with a fixed SDK version, by which macOS decides
+          # how the app looks and behaves.
           pkgs.mkShell {
             packages = [
               (rust.override { targets = [ "aarch64-apple-darwin" ]; })
-              pkgs.cargo-zigbuild
+              llvm.llvm # cmake looks for a Mach-O ar and install_name_tool
               pkgs.cmake # llama.cpp, which the Metal backend compiles
               pkgs.just
             ];
-            MACOSX_DEPLOYMENT_TARGET = "12.0";
+            CC_aarch64_apple_darwin = clangFor "clang";
+            CXX_aarch64_apple_darwin = clangFor "clang++";
+            AR_aarch64_apple_darwin = "${llvm.llvm}/bin/llvm-ar";
+            RANLIB_aarch64_apple_darwin = "${llvm.llvm}/bin/llvm-ranlib";
+            CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER = clangFor "clang";
             SDKROOT = pkgs.runCommand "macos-sdk-26.1" { } ''
               mkdir -p "$out"
               tar -xJf ${

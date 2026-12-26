@@ -127,9 +127,11 @@ See [CONTRIBUTING.md](./CONTRIBUTING.md) for development setup and guidelines.
 
 Routine CI runs checks and Linux bundles on Linux. After building frontend
 assets (`just frontend::setup frontend::assets`), `nix develop .#cross -c just darwin` cross-compiles and links macOS Rust code/tests and the Quick Look C
-ABI, without executing them. Use **Native verification** for macOS/Windows
-runtime tests and bundles, or **Bundle** to select individual package targets.
-The Swift Quick Look shim, signing and installers require native toolchains.
+ABI, without executing them. Use **Native verification** for runtime tests on
+macOS, Windows or both, with their bundles when asked, or
+**Bundle** to select individual package targets. The macOS bundle is compiled on
+Linux too (`just arto::cross-release`); a Mac only adds the Swift Quick Look
+extension, signs the app and makes the DMG (`just arto::bundle-cross`).
 Releases retain every supported target and the Darwin Nix cache. Native
 checks have no scheduled runs.
 

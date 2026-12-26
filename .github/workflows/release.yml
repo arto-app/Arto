@@ -43,6 +43,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
+          pattern: arto-*
           path: ./artifacts
       - run: find .
       - name: Build release body
