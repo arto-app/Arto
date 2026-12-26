@@ -65,7 +65,38 @@ clean:
 build:
   dx bundle --release --macos --package-types macos
   just _apply-bundle-metadata
-  just _embed-quicklook
+  just _build-page-library
+  just _embed-quicklook "{{target}}/release"
+  just _package-dmg
+
+# The compiled half of the macOS release, for a Linux machine inside `nix
+# develop .#cross`: the executable and the Quick Look static library, left
+# under target/aarch64-apple-darwin/release for `bundle-cross` to package.
+#
+# Without `--locked`, as a release stamps its version into the manifests only.
+#
+# Not `dx`: what it bakes into a macOS build is a default window title, and
+# every window here sets its own.
+#
+# Compile the macOS app and Quick Look library on Linux, for `bundle-cross`
+[linux]
+cross-release:
+  cargo build --release -p arto --target aarch64-apple-darwin
+  cargo build --release -p arto-page --lib --no-default-features --features ffi --target aarch64-apple-darwin
+
+# Package what `cross-release` compiled into the signed app and its DMG
+[macos]
+bundle-cross:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  cross="{{target}}/aarch64-apple-darwin/release"
+  app="{{target}}/dx/arto/release/macos/Arto.app"
+  rm -rf "$app"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  # `install` sets the executable bit, which a workflow artifact drops.
+  install -m 755 "$cross/arto" "$app/Contents/MacOS/arto"
+  just _apply-bundle-metadata
+  just _embed-quicklook "$cross"
   just _package-dmg
 
 # Deterministically install the canonical Info.plist and app icon, and stamp the
@@ -90,9 +121,16 @@ _apply-bundle-metadata:
   cp "{{root}}/platform/macos/bundle/Arto.icns" "$app/Contents/Resources/Arto.icns"
   echo "Applied canonical Info.plist (version ${version}) and app icon"
 
-# Build the Quick Look preview extension (Swift shim + Rust `arto_page` static
-# library) and embed it at Contents/PlugIns/ArtoQuickLook.appex so macOS
-# discovers it for Quick Look and the Finder preview pane.
+# Only the C ABI is wanted here; default features would add the clap CLI.
+[macos]
+[private]
+_build-page-library:
+  cargo build --release -p arto-page --lib --no-default-features --features ffi
+
+# Build the Quick Look preview extension (Swift shim + the Rust `arto_page`
+# static library in `library-dir`) and embed it at
+# Contents/PlugIns/ArtoQuickLook.appex so macOS discovers it for Quick Look and
+# the Finder preview pane.
 #
 # Signing is inside-out: the extension is signed first (with its sandbox
 # entitlements), then the whole app is re-signed so its seal covers the newly
@@ -108,7 +146,7 @@ _apply-bundle-metadata:
 # do.
 [macos]
 [private]
-_embed-quicklook:
+_embed-quicklook library-dir:
   #!/usr/bin/env bash
   set -euo pipefail
   identity="${ARTO_SIGN_IDENTITY:-}"
@@ -128,9 +166,6 @@ _embed-quicklook:
   appex="$app/Contents/PlugIns/ArtoQuickLook.appex"
   arch="$(uname -m)"
   ql="{{root}}/platform/macos/quicklook"
-  echo "Building arto_page static library…"
-  # Only the C ABI is wanted here; default features would add the clap CLI.
-  cargo build --release -p arto-page --lib --no-default-features --features ffi
   echo "Compiling Swift Quick Look preview extension…"
   mkdir -p "$appex/Contents/MacOS"
   # The nix devshell sets SDKROOT to a nixpkgs SDK that is incompatible with
@@ -140,7 +175,7 @@ _embed-quicklook:
     -import-objc-header "$ql/arto_page-Bridging.h" \
     -target "${arch}-apple-macos12.0" -O \
     -framework Cocoa -framework QuickLookUI -framework WebKit \
-    -L "{{target}}/release" -larto_page \
+    -L "{{library-dir}}" -larto_page \
     -Xlinker -e -Xlinker _NSExtensionMain \
     -o "$appex/Contents/MacOS/ArtoQuickLook"
   cp "$ql/Info.plist" "$appex/Contents/Info.plist"
