@@ -98,7 +98,8 @@
     color: #1f2328 !important;
   }
 
-  /* An exported PDF is read on a screen, so it keeps the reader's theme. The
+  /* An exported PDF is read on a screen, so it keeps the reader's theme, on
+     one page as long as the document (see `crates/arto/src/utils/pdf.rs`). The
      same colour is painted into the margins afterwards, which no page can
      reach. The root has to paint it here all the same: WebKit lays a canvas of
      its own, in no theme's colour, under a root that paints nothing. */
@@ -140,13 +141,15 @@
      max-width, so the width already fits the page.
      Cap the height to one A4 page (297mm minus print margins and some
      slack); the intrinsic aspect ratio then shrinks the width to match,
-     so tall diagrams scale down instead of being cut at a page break. */
-  .markdown-body pre.preprocessed-mermaid svg {
+     so tall diagrams scale down instead of being cut at a page break. An
+     exported PDF has no sheet to fit and leaves them the size they are read
+     at. */
+  html:not([data-arto-pdf]) .markdown-body pre.preprocessed-mermaid svg {
     height: auto !important;
     max-height: 240mm;
   }
 
-  .markdown-body img {
+  html:not([data-arto-pdf]) .markdown-body img {
     max-width: 100% !important;
     max-height: 240mm;
     height: auto !important;
@@ -220,4 +223,18 @@
     margin-bottom: -4em;
     break-inside: avoid;
   }
+
+  /* Where an exported PDF ends (`beginPdf` in `frontend/src/theme-switch.ts`).
+     It takes up no room, or a document that fills its page would get another
+     for this alone. */
+  .pdf-end {
+    display: block !important;
+    height: 1px;
+    margin-top: -1px;
+  }
+}
+
+/* On screen it is nothing. */
+.pdf-end {
+  display: none;
 }

@@ -49,21 +49,47 @@ export function restorePrint(): void {
 
 const PDF_ATTRIBUTE = "data-arto-pdf";
 
+/** The link at the end of the document while a PDF is written. */
+let pdfEnd: HTMLElement | null = null;
+
+/** What the page cannot do for itself, for whoever writes the file. */
+export interface PdfPage {
+  /** The colour behind the page, as red, green and blue: the margins are out of its reach. */
+  ground: [number, number, number];
+  /** How wide the text is set, in px, whatever the window and the zoom are. */
+  column: number;
+}
+
 /**
  * Draw everything and have the print stylesheet keep the reader's theme.
  *
- * Resolves to the colour behind the page as red, green and blue. The page
- * cannot paint it into the margins, so whoever writes the file has to.
+ * The document ends in a link to `end` until `endPdf`: how tall it comes out is
+ * known only once it is laid out for print, and where a link landed is
+ * something the file says. `end` is the caller's, and new for every PDF, so
+ * that no link in a document can pass for it.
  */
-export async function beginPdf(): Promise<[number, number, number]> {
+export async function beginPdf(end: string): Promise<PdfPage> {
+  // An answer a lens gives is Markdown too, and may be open in the header.
+  const article = document.querySelector<HTMLElement>(".content .markdown-viewer > .markdown-body");
+  if (!article) throw new Error("no document to export");
   await viewportQueue.flush();
+  const column = parseFloat(getComputedStyle(article).maxWidth) || article.clientWidth;
   document.documentElement.setAttribute(PDF_ATTRIBUTE, "");
+  const link = document.createElement("a");
+  link.href = end;
+  link.className = "pdf-end";
+  document.body.append(link);
+  pdfEnd = link;
   const background = getComputedStyle(document.body).backgroundColor;
   const [red, green, blue, alpha = 1] = (background.match(/[\d.]+/g) ?? []).map(Number);
-  return blue === undefined || alpha === 0 ? [255, 255, 255] : [red, green, blue];
+  const ground: PdfPage["ground"] =
+    blue === undefined || alpha === 0 ? [255, 255, 255] : [red, green, blue];
+  return { ground, column };
 }
 
 /** Give the print stylesheet back to the print dialog. */
 export function endPdf(): void {
   document.documentElement.removeAttribute(PDF_ATTRIBUTE);
+  pdfEnd?.remove();
+  pdfEnd = null;
 }
