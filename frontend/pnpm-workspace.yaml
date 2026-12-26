@@ -1,2 +1,6 @@
 patchedDependencies:
   '@wllama/wllama@4.0.0': patches/@wllama__wllama@4.0.0.patch
+# Dependabot's cooldown covers everything pnpm resolves. Without this, every
+# npm update fails for a week after Arto adopts a new arto-markdown.
+minimumReleaseAgeExclude:
+  - '@arto-app/markdown'
