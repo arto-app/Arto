@@ -37,6 +37,13 @@ impl Task {
     }
 }
 
+/// How many blocks a page hands over for translation before the first of them
+/// is answered.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(crate) const TRANSLATIONS_IN_FLIGHT: usize = metal::TRANSLATIONS_IN_FLIGHT;
+#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+pub(crate) const TRANSLATIONS_IN_FLIGHT: usize = 1;
+
 pub(crate) fn use_host() {
     #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
     webgpu::use_host();

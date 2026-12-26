@@ -215,7 +215,7 @@ The PLaMo preset is an ordinary Built-in lens with structured translation settin
 
 `translation.direction` is `"ja-en"` for Japanese-English translation in either direction, or `{"from": "auto" | "en" | "ja", "to": "en" | "ja"}` for a fixed destination. These settings require Built-in and PLaMo; `prompt` and chat-only settings do not apply. The preset retains Markdown structure, code, formulas and link destinations while translating prose. Syntax the translation parser cannot classify, including wiki links, Zenn containers and ambiguous CJK emphasis, is kept as written. A failed piece leaves its original block in place.
 
-Every display, stop, regeneration, original-text and saved-answer workflow remains available. Built-in chat displays a completed answer. Page translation follows the area being read and shows completed blocks while the rest is being translated. Saved answers can be restored without the model present.
+Every display, stop, regeneration, original-text and saved-answer workflow remains available. Built-in chat displays a completed answer. Page translation follows the area being read and shows completed blocks while the rest is being translated. On Apple Silicon several blocks are translated at once, however the lens sets `concurrency`. Saved answers can be restored without the model present.
 
 Built-in uses Metal on Apple Silicon and WebGPU on other systems. If the required GPU support is unavailable, it reports the failure and retains the original; it never falls back to a remote service. WebGPU can read local model files up to 2 GiB. Models are loaded for uncached work and released after inactivity; changing models or context size replaces the loaded resources.
 
