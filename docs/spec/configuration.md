@@ -199,7 +199,8 @@ letters, digits, `_` and `-` in quotes; anything else leaves the text in the
 `sans` face.
 
 The full-width button in the header still lets one window ignore the measure,
-and a printed page always runs the width of the paper. Zoom is separate: it
+and a printed page always runs the width of the paper. A PDF exported on macOS
+is as wide as the measure, whatever the window's width. Zoom is separate: it
 enlarges the whole page, images included, where `fontSize` sets only the text.
 `arto page` and the Quick Look preview set the text the same way.
 

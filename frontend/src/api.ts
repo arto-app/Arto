@@ -228,7 +228,7 @@ export interface ArtoApi {
     draw: () => Promise<void>;
     /** Restore the theme that was active before `prepare()`. */
     restore: () => void;
-    /** Draw everything for a PDF in the reader's theme; resolves to the colour behind it. */
+    /** Draw everything for a PDF in the reader's theme; resolves to what the page cannot do itself. */
     beginPdf: typeof beginPdf;
     endPdf: typeof endPdf;
   };

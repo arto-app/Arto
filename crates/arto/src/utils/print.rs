@@ -8,8 +8,14 @@
 //! always light regardless of the UI theme.
 //!
 //! An export is the same print run into a file, for a reader at a screen
-//! rather than for paper: it keeps the theme, and the theme's ground reaches
-//! the edges of the page, which no choice in the print dialog can do.
+//! rather than for paper: one page as long as the document and as wide as its
+//! text is set, in the reader's theme to the edges, which no choice in the
+//! print dialog can do.
+//!
+//! It is still a print rather than `WKWebView`'s `createPDF`, which copies the
+//! page as the window lays it out: the window would have to come apart in
+//! front of the reader for the document to be copied whole, and what is taller
+//! than a PDF page may be would be cut through the middle of a line.
 
 #[cfg(target_os = "macos")]
 use std::path::Path;
@@ -73,6 +79,16 @@ pub fn print_window(file: Option<Location>) {
     });
 }
 
+/// What `beginPdf` in `frontend/src/theme-switch.ts` says of the page.
+#[cfg(target_os = "macos")]
+#[derive(serde::Deserialize)]
+struct PdfPage {
+    /// The colour behind it, as red, green and blue.
+    ground: [u8; 3],
+    /// How wide its text is set, in CSS pixels.
+    column: f64,
+}
+
 /// Ask where to, and write the document there as a PDF in the reader's theme.
 #[cfg(target_os = "macos")]
 pub fn export_pdf(file: Option<Location>) {
@@ -112,31 +128,41 @@ pub fn export_pdf(file: Option<Location>) {
 async fn write_pdf(file: Option<&Location>, destination: &Path) -> anyhow::Result<()> {
     use anyhow::{ensure, Context};
 
-    let mut eval = document::eval(
+    let id = uuid::Uuid::new_v4();
+    let end = format!("arto-pdf-end:{id}");
+    let mut eval = document::eval(&format!(
         r#"
-        (async () => {
-            try {
-                dioxus.send(await window.Arto.print.beginPdf());
-            } catch (e) {
+        (async () => {{
+            try {{
+                dioxus.send(await window.Arto.print.beginPdf("{end}"));
+            }} catch (e) {{
                 console.error("PDF preparation failed:", e);
                 dioxus.send(null);
-            }
-        })();
-        "#,
-    );
-    let ground = eval.recv::<Option<[u8; 3]>>().await;
-
-    let printed = std::env::temp_dir().join(format!("arto-{}.pdf", uuid::Uuid::new_v4()));
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    macos::start_print_operation(job_title(file), Some(&printed), tx);
-    let success = rx.await.unwrap_or(false);
+            }}
+        }})();
+        "#
+    ));
+    let page = eval.recv::<Option<PdfPage>>().await;
+    let printed = std::env::temp_dir().join(format!("arto-{id}.pdf"));
+    let success = match &page {
+        Ok(Some(page)) => {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let export = macos::Export {
+                file: &printed,
+                column: page.column,
+            };
+            macos::start_print_operation(job_title(file), Some(export), tx);
+            rx.await.unwrap_or(false)
+        }
+        _ => false,
+    };
     let _ = document::eval("window.Arto?.print?.endPdf?.();");
 
     let pdf = std::fs::read(&printed);
     let _ = std::fs::remove_file(&printed);
+    let page = page?.context("the page could not be prepared")?;
     ensure!(success, "the print operation did not finish");
-    let ground = ground?.context("the page could not be prepared")?;
-    let pdf = super::pdf_ground::paint(&pdf?, ground)?;
+    let pdf = super::pdf::finish(&pdf?, &end, page.ground, macos::MARGIN_PT as f32)?;
     std::fs::write(destination, pdf)?;
     Ok(())
 }
@@ -189,12 +215,25 @@ mod macos {
     use objc2_app_kit::{
         NSPrintInfo, NSPrintJobSavingURL, NSPrintOperation, NSPrintSaveJob, NSWindow,
     };
-    use objc2_foundation::{MainThreadMarker, NSString, NSURL};
+    use objc2_foundation::{MainThreadMarker, NSSize, NSString, NSURL};
     use tokio::sync::oneshot;
+
+    use crate::utils::pdf::TALLEST_PAGE_PT;
 
     /// 36pt = 0.5in page margins on every side (wry's default would be 0,
     /// making content touch the paper edges).
-    const MARGIN_PT: f64 = 36.0;
+    pub(super) const MARGIN_PT: f64 = 36.0;
+
+    /// WebKit lays a page out this much wider than the paper and shrinks it to
+    /// fit, so a CSS pixel comes out as 0.8pt.
+    const PRINT_SHRINK: f64 = 1.25;
+
+    /// A print into a file, on paper made for the document.
+    pub(super) struct Export<'a> {
+        pub(super) file: &'a Path,
+        /// How wide the text is set, in CSS pixels.
+        pub(super) column: f64,
+    }
 
     struct PrintDelegateIvars {
         on_done: RefCell<Option<oneshot::Sender<bool>>>,
@@ -251,10 +290,10 @@ mod macos {
     /// `on_done` sender fires when the sheet closes; on failure paths it is
     /// dropped, which the receiver observes as an error.
     ///
-    /// With `into`, the job is written to that file and no dialog is shown.
+    /// With `into`, the job is written to its file and no dialog is shown.
     pub(super) fn start_print_operation(
         title: Option<String>,
-        into: Option<&Path>,
+        into: Option<Export>,
         on_done: oneshot::Sender<bool>,
     ) {
         let Some(mtm) = MainThreadMarker::new() else {
@@ -295,12 +334,16 @@ mod macos {
             print_info.setBottomMargin(MARGIN_PT);
             print_info.setLeftMargin(MARGIN_PT);
 
-            if let Some(into) = into {
-                let url = NSURL::from_file_path(into);
-                let Some(url) = url else {
-                    tracing::warn!(?into, "Not a path a print can be saved to");
+            let shows_dialog = into.is_none();
+            if let Some(Export { file, column }) = into {
+                let Some(url) = NSURL::from_file_path(file) else {
+                    tracing::warn!(?file, "Not a path a print can be saved to");
                     return;
                 };
+                print_info.setPaperSize(NSSize::new(
+                    column / PRINT_SHRINK + 2.0 * MARGIN_PT,
+                    TALLEST_PAGE_PT,
+                ));
                 print_info.setJobDisposition(NSPrintSaveJob);
                 let _: () = msg_send![
                     &*print_info.dictionary(),
@@ -312,8 +355,8 @@ mod macos {
             let operation: Retained<NSPrintOperation> =
                 msg_send![&*webview, printOperationWithPrintInfo: &*print_info];
 
-            operation.setShowsPrintPanel(into.is_none());
-            operation.setShowsProgressPanel(into.is_none());
+            operation.setShowsPrintPanel(shows_dialog);
+            operation.setShowsProgressPanel(shows_dialog);
 
             // The job title becomes the default file name for "Save as PDF"
             // (without it, every PDF would be suggested as "Arto.pdf").

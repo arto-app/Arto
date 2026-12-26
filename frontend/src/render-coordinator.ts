@@ -7,6 +7,7 @@ import * as syntaxHighlighter from "@arto-app/markdown/syntax-highlighter";
 import * as codeCopy from "@arto-app/markdown/code-copy";
 import * as taskTicks from "./task-ticks";
 import * as viewportQueue from "@arto-app/markdown/viewport-queue";
+import { heldByPrint } from "./print-hold";
 import * as scrollAnchor from "./scroll-anchor";
 import * as focusMode from "./focus-mode";
 
@@ -293,6 +294,10 @@ class RenderCoordinator {
   }
 
   async #executeBatchRender(): Promise<void> {
+    // Drawing for a print sets this off as well, after the drawing is done.
+    if (heldByPrint(() => this.scheduleRender())) {
+      return;
+    }
     // A batch render is the one moment the document is known to have changed,
     // so it is where the queue sheds the blocks of the document it replaced
     // and the anchor's and focus mode's block lists are declared stale. None of

@@ -113,6 +113,18 @@ describe("the print stylesheet", () => {
     expect(printed(".markdown-body", "background")).toBe("#ffffff");
   });
 
+  test("scales a tall picture down to a sheet of paper", () => {
+    document.querySelector("article")?.insertAdjacentHTML("beforeend", `<img id="tall" />`);
+    expect(printed("#tall", "max-height")).toBe("240mm");
+  });
+
+  test("leaves a tall picture its size in an exported PDF, which has no sheet to fit", () => {
+    document.documentElement.setAttribute("data-arto-pdf", "");
+    document.querySelector("article")?.insertAdjacentHTML("beforeend", `<img id="tall" />`);
+    expect(printed("#tall", "max-height")).toBeUndefined();
+    document.documentElement.removeAttribute("data-arto-pdf");
+  });
+
   test("leaves the ground of an exported PDF to the reader's theme", () => {
     document.documentElement.setAttribute("data-arto-pdf", "");
     expect(printed("html", "background")).toBe("var(--bg-color)");
