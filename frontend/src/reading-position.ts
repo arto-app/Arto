@@ -11,6 +11,7 @@
  */
 
 import { drawFocus } from "./focus-mode";
+import { heldByPrint } from "./print-hold";
 import { drawScrollIndicator } from "./scroll-indicator";
 
 /**
@@ -263,6 +264,9 @@ function watch(current: HTMLElement | null, next: HTMLElement | null): HTMLEleme
 
 function update(): void {
   scheduled = false;
+  if (heldByPrint(refreshReadingPosition)) {
+    return;
+  }
 
   const content = scroller();
   if (!content) {

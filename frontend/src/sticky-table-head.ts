@@ -12,6 +12,7 @@
  * wider needs it to scroll sideways, and its header stays where it is.
  */
 
+import { heldByPrint } from "./print-hold";
 import { renderCoordinator } from "./render-coordinator";
 import { scrollContainer } from "./scroll-destination";
 
@@ -109,6 +110,9 @@ let scheduled = false;
 
 function update(): void {
   scheduled = false;
+  if (heldByPrint(refresh)) {
+    return;
+  }
   const scroller = scrollContainer();
   // The one under the scroller: a lens's answer in the header is rendered
   // Markdown too, and comes first in the document.

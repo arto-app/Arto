@@ -13,6 +13,7 @@
  */
 
 import { locale, t } from "./app-i18n";
+import { heldByPrint } from "./print-hold";
 import { refreshReadingPosition } from "./reading-position";
 import { renderCoordinator } from "./render-coordinator";
 import { toElement } from "./scroll-controller";
@@ -203,6 +204,9 @@ function draw(body: HTMLElement): void {
 
 /** Draw the marks again: the page changed size under them. */
 export function redraw(): void {
+  if (heldByPrint(redraw)) {
+    return;
+  }
   const body = root();
   if (body) draw(body);
   else unwatch();

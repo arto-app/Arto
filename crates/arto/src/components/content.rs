@@ -185,6 +185,13 @@ fn use_scroll_anchor_tracker(mut state: AppState) {
                 // it. A document that has not been scrolled is at its top
                 // even when it fits on one screen.
                 const sendAnchor = () => {
+                    // Paper has no place to be reading at, and the app drawing
+                    // itself anew for one would blank the print: see
+                    // `frontend/src/print-hold.ts`. The page changes size
+                    // again after it, which reports the real one.
+                    if (window.matchMedia('print').matches) {
+                        return;
+                    }
                     const anchor = window.Arto?.scroll?.anchor?.();
                     if (anchor) {
                         const atEnd = content.scrollTop > 0
