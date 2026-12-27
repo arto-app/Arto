@@ -29,6 +29,9 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant via zbus 5, which dark-light and keyring (secret-service) still require" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names via zbus 5, which dark-light and keyring (secret-service) still require" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive via zbus 5, which dark-light and keyring (secret-service) still require" },
+  # A vulnerability, not an unmaintained crate: a crafted message from a local
+  # peer can cut the D-Bus connection (denial of service). Only zbus 6.9 fixes it.
+  { id = "RUSTSEC-2026-0724", reason = "zbus 5, which dark-light and keyring (secret-service) still require" },
   { id = "RUSTSEC-2026-0543", reason = "chrono, which rmcp (arto-mcp) requires unconditionally; arto's own use alone would not keep it out of the graph" },
 ]
 
