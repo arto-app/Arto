@@ -15,6 +15,7 @@ use crate::window::preferences::PreferencesSnapshot;
 pub fn PreferencesWindow(snapshot: PreferencesSnapshot, theme: Theme) -> Element {
     let current_theme = use_signal(|| theme);
     use_theme_dispatch(current_theme);
+    crate::hooks::use_user_stylesheet();
 
     rsx! {
         div {

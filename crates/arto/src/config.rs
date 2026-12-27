@@ -33,8 +33,15 @@ pub static CONFIG: LazyLock<RwLock<Config>> = LazyLock::new(|| {
 pub static CONFIG_CHANGED_BROADCAST: LazyLock<broadcast::Sender<()>> =
     LazyLock::new(|| broadcast::channel(16).0);
 
+/// Broadcast channel to notify all windows when the reader's stylesheet
+/// changes on disk. Apart from the configuration's, because neither is a
+/// reason to read the other again.
+pub static USER_STYLESHEET_CHANGED_BROADCAST: LazyLock<broadcast::Sender<()>> =
+    LazyLock::new(|| broadcast::channel(16).0);
+
 /// Read `config.json` and `keys.toml` again whenever one of them changes on
-/// disk, and tell every window when that changed the configuration.
+/// disk, and tell every window when that changed the configuration; and tell
+/// every window when `custom.css` changes, comes or goes.
 ///
 /// Some settings — lenses among them — have no place in the preferences
 /// window and are only ever written by hand, so an edit made in another
@@ -46,24 +53,22 @@ pub static CONFIG_CHANGED_BROADCAST: LazyLock<broadcast::Sender<()>> =
 /// renaming a new file into place would leave a watch on the old one behind,
 /// and on a first launch there is no file yet to watch.
 pub fn watch_config_files() {
-    let files: Vec<PathBuf> = [Config::path(), Config::keys_path(), Config::mappings_path()]
-        .into_iter()
-        .map(|path| std::fs::canonicalize(&path).unwrap_or(path))
-        .collect();
-    let directories: HashSet<PathBuf> = files
-        .iter()
-        .filter_map(|file| file.parent().map(Path::to_path_buf))
-        .collect();
+    // On a first launch nothing has been saved yet, and a directory that
+    // does not exist can be neither resolved nor watched; made here, the
+    // files the first save writes into it are seen like any later edit.
+    if let Some(directory) = Config::path().parent() {
+        if let Err(error) = std::fs::create_dir_all(directory) {
+            tracing::warn!(%error, ?directory, "config directory could not be made");
+        }
+    }
+    let watched = WatchedFiles::new(
+        [Config::path(), Config::keys_path(), Config::mappings_path()],
+        Config::custom_css_path(),
+    );
 
-    for directory in directories {
-        let files = files.clone();
+    for directory in watched.directories() {
+        let watched = watched.clone();
         std::thread::spawn(move || {
-            // On a first launch nothing has been saved yet, and a directory
-            // that does not exist cannot be watched; made here, the files
-            // the first save writes into it are seen like any later edit.
-            if let Err(error) = std::fs::create_dir_all(&directory) {
-                tracing::warn!(%error, ?directory, "config directory could not be made");
-            }
             let mut changes = match FILE_WATCHER.watch_directory_non_recursive(&directory) {
                 Ok(changes) => changes,
                 Err(error) => {
@@ -74,15 +79,58 @@ pub fn watch_config_files() {
             // The app keeps its own files beside the configuration, and
             // writes them far more often than anyone edits it.
             while let Some(changed) = changes.blocking_recv() {
-                if is_config_file_touched(&files, &changed) {
+                if is_touched(&watched.config, &changed) {
                     reload();
+                }
+                if is_touched(&watched.stylesheet, &changed) {
+                    USER_STYLESHEET_CHANGED_BROADCAST.send(()).ok();
                 }
             }
         });
     }
 }
 
-fn is_config_file_touched(files: &[PathBuf], changed: &[PathBuf]) -> bool {
+/// The files of the configuration directory that the running app follows,
+/// each named as the watcher will name it.
+#[derive(Debug, Clone)]
+struct WatchedFiles {
+    config: Vec<PathBuf>,
+    stylesheet: Vec<PathBuf>,
+}
+
+impl WatchedFiles {
+    fn new(config: [PathBuf; 3], stylesheet: PathBuf) -> Self {
+        Self {
+            config: config.iter().map(|path| real_path(path)).collect(),
+            // Where it is looked for as well as where it leads: the file may
+            // not be there yet, and a link to it can be replaced or removed.
+            stylesheet: vec![in_real_directory(&stylesheet), real_path(&stylesheet)],
+        }
+    }
+
+    fn directories(&self) -> HashSet<PathBuf> {
+        self.config
+            .iter()
+            .chain(&self.stylesheet)
+            .filter_map(|file| file.parent().map(Path::to_path_buf))
+            .collect()
+    }
+}
+
+/// Where `path` really is, or would be once there is a file there.
+fn real_path(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| in_real_directory(path))
+}
+
+/// `path` with its directory resolved and its name kept.
+fn in_real_directory(path: &Path) -> PathBuf {
+    path.parent()
+        .zip(path.file_name())
+        .and_then(|(directory, name)| Some(std::fs::canonicalize(directory).ok()?.join(name)))
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+fn is_touched(files: &[PathBuf], changed: &[PathBuf]) -> bool {
     changed.iter().any(|path| files.contains(path))
 }
 
@@ -124,6 +172,98 @@ fn replacement(current: &Config, loaded: Result<Config, ConfigError>) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    /// The watched files of a configuration directory at `directory`.
+    fn watched_in(directory: &Path) -> WatchedFiles {
+        WatchedFiles::new(
+            [
+                directory.join("config.json"),
+                directory.join("keys.toml"),
+                directory.join("mappings.json"),
+            ],
+            directory.join("custom.css"),
+        )
+    }
+
+    #[test]
+    fn the_stylesheet_and_the_configuration_are_told_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let watched = watched_in(dir.path());
+        let real = dir.path().canonicalize().unwrap();
+
+        let stylesheet = [real.join("custom.css")];
+        assert!(is_touched(&watched.stylesheet, &stylesheet));
+        assert!(!is_touched(&watched.config, &stylesheet));
+
+        let config = [real.join("config.json")];
+        assert!(is_touched(&watched.config, &config));
+        assert!(!is_touched(&watched.stylesheet, &config));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_stylesheet_is_watched_at_the_link_and_where_it_leads() {
+        let dir = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let target = elsewhere.path().join("reading.css");
+        std::fs::write(&target, "").unwrap();
+        std::os::unix::fs::symlink(&target, dir.path().join("custom.css")).unwrap();
+
+        let watched = watched_in(dir.path());
+
+        let link = dir.path().canonicalize().unwrap().join("custom.css");
+        assert!(is_touched(&watched.stylesheet, &[link]));
+        assert!(is_touched(
+            &watched.stylesheet,
+            &[target.canonicalize().unwrap()]
+        ));
+    }
+
+    /// Against the real watcher, which names what changed the way the
+    /// directory it was given is spelled: on Windows a resolved path is
+    /// spelled differently from the one asked with, and a stylesheet that
+    /// did not exist at launch cannot be resolved itself.
+    #[tokio::test]
+    async fn a_stylesheet_that_did_not_exist_at_launch_is_seen_however_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        // As on a launch after the preferences were saved once.
+        std::fs::write(dir.path().join("config.json"), "{}").unwrap();
+        let watched = watched_in(dir.path());
+        // One directory under one spelling, watched once.
+        let directories = watched.directories();
+        assert_eq!(directories.len(), 1, "{directories:?}");
+        let mut changes = FILE_WATCHER
+            .watch_directory_non_recursive(directories.into_iter().next().unwrap())
+            .unwrap();
+        // The watch starts on a thread of its own.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let path = dir.path().join("custom.css");
+        let draft = dir.path().join("custom.css.tmp");
+
+        let mut seen = async |change: &str| {
+            let told = tokio::time::timeout(Duration::from_secs(10), async {
+                while let Some(changed) = changes.recv().await {
+                    if is_touched(&watched.stylesheet, &changed) {
+                        return true;
+                    }
+                }
+                false
+            })
+            .await;
+            assert_eq!(told, Ok(true), "{change} was not seen");
+        };
+
+        std::fs::write(&path, "a {}").unwrap();
+        seen("creating").await;
+        std::fs::write(&path, "b {}").unwrap();
+        seen("saving").await;
+        std::fs::write(&draft, "c {}").unwrap();
+        std::fs::rename(&draft, &path).unwrap();
+        seen("renaming into place").await;
+        std::fs::remove_file(&path).unwrap();
+        seen("removing").await;
+    }
 
     #[test]
     fn only_a_change_to_a_config_file_is_read_again() {
@@ -132,14 +272,14 @@ mod tests {
             PathBuf::from("/c/keys.toml"),
         ];
 
-        assert!(is_config_file_touched(
+        assert!(is_touched(
             &files,
             &[
                 PathBuf::from("/c/state.json"),
                 PathBuf::from("/c/keys.toml")
             ]
         ));
-        assert!(!is_config_file_touched(
+        assert!(!is_touched(
             &files,
             &[PathBuf::from("/c/state.json"), PathBuf::from("/c")]
         ));

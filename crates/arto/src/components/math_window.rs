@@ -42,6 +42,7 @@ pub fn MathWindow(props: MathWindowProps) -> Element {
     use_zoom_sync(zoom_level);
     use_clipboard_image_handler();
     use_theme_dispatch(current_theme);
+    crate::hooks::use_user_stylesheet();
 
     use_effect(move || {
         // Resolve "auto" and the configured choice before passing to JS
