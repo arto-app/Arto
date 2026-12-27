@@ -1,7 +1,8 @@
 //! Where the configuration files live and how they are read and written.
 //!
-//! Preferences are `config.json`; keybindings are `keys.toml` next to it.
-//! Both sit in the platform configuration directory under `arto/`, falling
+//! Preferences are `config.json`; keybindings are `keys.toml` next to it,
+//! and the reader's own stylesheet, when there is one, `custom.css`.
+//! All sit in the platform configuration directory under `arto/`, falling
 //! back to `~/.arto/` when the platform directory is unknown.
 
 use crate::{write_atomically, Access, Config};
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 const CONFIG_FILENAME: &str = "config.json";
 const KEYS_FILENAME: &str = "keys.toml";
+const CUSTOM_CSS_FILENAME: &str = "custom.css";
 const MAPPINGS_FILENAME: &str = "mappings.json";
 
 /// Why the configuration could not be loaded or saved.
@@ -73,6 +75,11 @@ impl Config {
     /// `keys.toml` does not exist.
     pub fn mappings_path() -> PathBuf {
         config_file(MAPPINGS_FILENAME)
+    }
+
+    /// Get the path of the reader's own stylesheet, which need not exist.
+    pub fn custom_css_path() -> PathBuf {
+        config_file(CUSTOM_CSS_FILENAME)
     }
 
     /// Every preference at its default plus the default keybinding preset.
@@ -253,6 +260,14 @@ mod tests {
             key: key.to_string(),
             action: action.to_string(),
         }
+    }
+
+    #[test]
+    fn the_custom_stylesheet_lives_beside_config_json() {
+        assert_eq!(
+            Config::custom_css_path(),
+            Config::path().with_file_name("custom.css")
+        );
     }
 
     #[test]
