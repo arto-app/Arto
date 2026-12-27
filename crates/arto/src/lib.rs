@@ -36,6 +36,7 @@ mod state;
 mod tasks;
 mod theme;
 mod translation;
+mod user_stylesheet;
 pub mod utils;
 mod visits;
 mod watcher;

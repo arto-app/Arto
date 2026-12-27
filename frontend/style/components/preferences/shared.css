@@ -393,3 +393,12 @@
 .option-card.selected .option-card-title {
   color: var(--accent-color);
 }
+
+/* Something to know before going on: what a setting lets out, or what just
+   failed. */
+.preference-warning {
+  margin: 8px 0 0;
+  font-size: var(--font-size-md);
+  color: var(--warning-color);
+  line-height: 1.5;
+}

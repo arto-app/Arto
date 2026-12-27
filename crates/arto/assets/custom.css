@@ -1,0 +1,57 @@
+/*
+ * Your stylesheet for Arto.
+ *
+ * Arto applies this file after its own styles, in every window and when you
+ * print. Saving it applies it at once. Pages written by `arto page` and the
+ * Quick Look preview do not use it.
+ *
+ * Every example below is inside a comment, so nothing changes until you
+ * remove the comment markers around one. To undo everything, delete or
+ * rename this file.
+ *
+ * Remote URLs: a url() or @import that names a remote address makes Arto
+ * connect to that server. A window waits for an @import before it shows
+ * anything, so a slow server delays it. A relative address does not work;
+ * write an absolute one, or a data: URL.
+ */
+
+/*
+ * What you can rely on:
+ *
+ *   html[data-theme]   the theme in use: "light", "dark", "dark_dimmed", ...
+ *   .markdown-viewer   the reading area
+ *   .markdown-body     the document
+ *   colour variables   GitHub Primer's, such as --bgColor-default,
+ *                      --fgColor-default and --fgColor-accent
+ *
+ * Anything else, other class names included, may change in any release.
+ *
+ * Prefer changing a colour variable to painting an element: everything that
+ * uses the colour follows, in every window.
+ *
+ * Font, text size, line height and width are set in Preferences > Reading,
+ * and those settings win over rules on .markdown-body.
+ */
+
+/* Warmer paper in the light themes. Printed pages stay white. */
+/*
+html[data-theme^="light"] {
+  --bgColor-default: #fbf6ec;
+}
+*/
+
+/* Headings in the accent colour of whichever theme is in use. */
+/*
+.markdown-body :is(h1, h2, h3) {
+  color: var(--fgColor-accent);
+}
+*/
+
+/* Start each second-level section on a new page when printing. */
+/*
+@media print {
+  .markdown-body h2 {
+    break-before: page;
+  }
+}
+*/

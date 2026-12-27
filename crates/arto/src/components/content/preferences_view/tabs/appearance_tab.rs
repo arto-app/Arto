@@ -2,10 +2,12 @@ use super::super::form_controls::{
     ChoiceItem, OptionCardItem, OptionCards, PreferenceItem, SelectRow, ThemePicker,
 };
 use crate::components::icon::IconName;
-use crate::config::{Config, Language};
+use crate::config::{Config, Language, USER_STYLESHEET_CHANGED_BROADCAST};
 use crate::theme::{preview_theme, Theme};
+use crate::utils::file_operations;
 use dioxus::prelude::*;
 use rust_i18n::t;
+use std::path::PathBuf;
 
 /// The language of Arto's own words, and which of GitHub's themes the
 /// window paints.
@@ -98,7 +100,146 @@ pub fn AppearanceTab(config: Signal<Config>) -> Element {
                     shipped: Some(defaults.dark_theme),
                 }
             }
+
+            h3 { class: "preference-section-title", {t!("preferences.appearance.custom_css.title").to_string()} }
+
+            CustomStylesheet { path: Config::custom_css_path() }
         }
+    }
+}
+
+/// Where the reader's own stylesheet is, whether there is one, and the ways
+/// to it.
+///
+/// Not a setting: the file being there is what turns it on, so nothing here
+/// writes `config.json`.
+#[component]
+fn CustomStylesheet(path: PathBuf) -> Element {
+    let location = use_hook(|| CopyValue::new(path.clone()));
+    let mut exists = use_signal(|| path.is_file());
+    let mut failure = use_signal(|| None::<String>);
+
+    // Made, renamed or removed by another program while the pane is open.
+    use_future(move || async move {
+        let mut changes = USER_STYLESHEET_CHANGED_BROADCAST.subscribe();
+        while changes.recv().await.is_ok() {
+            exists.set(location.read().is_file());
+        }
+    });
+
+    let edit = move |_| {
+        let path = location.read().clone();
+        match crate::user_stylesheet::create_if_missing(&path) {
+            Ok(()) => {
+                failure.set(None);
+                exists.set(true);
+                std::thread::spawn(move || crate::user_stylesheet::open(&path));
+            }
+            Err(error) => {
+                tracing::warn!(%error, ?path, "Failed to create the custom stylesheet");
+                failure.set(Some(
+                    t!(
+                        "preferences.appearance.custom_css.create_failed",
+                        error = error
+                    )
+                    .to_string(),
+                ));
+            }
+        }
+    };
+    let show_in_folder = move |_| {
+        let path = location.read().clone();
+        if path.is_file() {
+            file_operations::reveal_in_finder(&path);
+        } else if let Some(directory) = path.parent() {
+            file_operations::open_directory_in_finder(directory);
+        }
+    };
+
+    rsx! {
+        PreferenceItem {
+            label: "custom.css".to_string(),
+            description: t!("preferences.appearance.custom_css.description").to_string(),
+            div {
+                class: "about-config-dir-row",
+                input {
+                    class: "about-config-dir-input",
+                    r#type: "text",
+                    "aria-label": "custom.css",
+                    value: "{path.display()}",
+                    readonly: true,
+                }
+                button {
+                    class: "about-config-dir-button",
+                    onclick: edit,
+                    {t!("preferences.appearance.custom_css.edit").to_string()}
+                }
+                button {
+                    class: "about-config-dir-button",
+                    onclick: show_in_folder,
+                    {t!("preferences.appearance.custom_css.show_in_folder").to_string()}
+                }
+            }
+            p {
+                class: "preference-description spacing-top-sm",
+                role: "status",
+                if exists() {
+                    {t!("preferences.appearance.custom_css.status_active").to_string()}
+                } else {
+                    {t!("preferences.appearance.custom_css.status_missing").to_string()}
+                }
+            }
+            p {
+                class: "preference-warning",
+                {t!("preferences.appearance.custom_css.remote_warning").to_string()}
+            }
+            if let Some(failure) = failure() {
+                p { class: "preference-warning", role: "alert", "{failure}" }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dioxus_ssr::render_element;
+
+    fn shown_for(path: PathBuf) -> String {
+        render_element(rsx! {
+            CustomStylesheet { path }
+        })
+    }
+
+    #[test]
+    fn a_stylesheet_that_is_not_there_is_said_to_be_not_created_yet() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("custom.css");
+
+        let html = shown_for(path);
+
+        assert!(html.contains("Not created yet"), "{html}");
+        assert!(!html.contains("In use"), "{html}");
+    }
+
+    #[test]
+    fn a_stylesheet_that_is_there_is_said_to_be_in_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("custom.css");
+        std::fs::write(&path, "").unwrap();
+
+        let html = shown_for(path);
+
+        assert!(html.contains("In use"), "{html}");
+    }
+
+    #[test]
+    fn the_reader_is_told_that_remote_addresses_are_connected_to() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let html = shown_for(dir.path().join("custom.css"));
+
+        assert!(html.contains("Arto connect to that server"), "{html}");
     }
 }
 
