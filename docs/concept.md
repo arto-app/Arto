@@ -22,9 +22,9 @@ server or an editor in the way.
   the one exception is a task the reader ticks off, which is written back
   to the file.
 - **Offline by default.** Everything the renderer needs is compiled into the
-  binary. Nothing leaves the machine unless the document names it by URL,
-  the reader opens a lens they configured, or the reader reads a source they
-  mounted.
+  binary. Nothing leaves the machine unless the document or the reader's own
+  stylesheet names it by URL, the reader opens a lens they configured, or the
+  reader reads a source they mounted.
 - **Out of the way.** One document to a window, a panel that comes and goes,
   and every keystroke rebindable.
 
