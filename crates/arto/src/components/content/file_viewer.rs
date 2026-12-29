@@ -3,12 +3,14 @@ mod viewer_window_bridge;
 
 use arto_types::Location;
 use dioxus::prelude::*;
+use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::context_menu::ContextMenuData;
 use super::context_menu_state::{open_context_menu, ContentContextMenuState};
+use super::file_error_view::FileErrorView;
 use crate::baselines::Change;
 use crate::config::CONFIG;
 use crate::document_link::{open_document_link, scroll_to_heading_js, LinkOpen};
@@ -16,10 +18,10 @@ use crate::highlights::page::{show_js, take_up, use_page_highlights};
 use crate::lenses::RenderedSource;
 use crate::markdown::render_to_html_with_toc;
 use crate::scroll_anchor::ScrollAnchor;
-use crate::sources::Text;
-use crate::state::{AppState, DocumentContent};
+use crate::sources::{Revision, Text};
+use crate::state::{AppState, DocumentContent, Unreadable};
 use crate::utils::page_runtime::once_arto_has;
-use crate::watcher::use_watch;
+use crate::watcher::{use_watch, FILE_WATCHER};
 use task_ticks::use_task_ticks;
 use viewer_window_bridge::use_viewer_window_bridge;
 
@@ -64,18 +66,26 @@ fn base_dir_of(file: &Path) -> PathBuf {
 /// `location` is a `ReadSignal` so the hooks below re-run when the parent
 /// passes a different document: reading it inside an effect subscribes the effect, which
 /// is what `use_reactive!` used to emulate for a plain value.
+///
+/// `unreadable` is why the document cannot be shown, when it cannot; the page
+/// then says so in place of the document.
 #[component]
-pub fn FileViewer(location: ReadSignal<Location>) -> Element {
+pub fn FileViewer(
+    location: ReadSignal<Location>,
+    unreadable: ReadSignal<Option<Unreadable>>,
+) -> Element {
     let state = use_context::<AppState>();
     let html = use_signal(String::new);
     // The document whose HTML `html` holds, set in the same breath, so the page
     // can tell a document that has arrived from one still being read: the
     // ready reporter waits for it before asking for a render.
     let loaded = use_signal(|| None::<Location>);
+    // What the file was when it was last read, whether or not it could be.
+    let read_as = use_hook(|| CopyValue::new(None::<Revision>));
 
     // Setup component hooks
-    use_file_loader(location, html, loaded, state);
-    use_file_watcher(location, state);
+    use_file_loader(location, html, loaded, read_as, state);
+    use_file_watcher(location, unreadable, read_as, state);
     use_changes_on_config(state);
     use_link_click_handler(location, state);
     use_link_preview_handler(location);
@@ -123,8 +133,19 @@ pub fn FileViewer(location: ReadSignal<Location>) -> Element {
     });
 
     rsx! {
+        if let Some(reason) = unreadable() {
+            FileErrorView {
+                filename: crate::sources::name(&location.read())
+                    .unwrap_or_else(|| t!("content.unknown_file").to_string()),
+                path: location.read().to_string(),
+                reason,
+            }
+        }
         div {
             class: "markdown-viewer",
+            // Out of sight rather than taken away: the hooks above set the
+            // page up once, on the elements that are here.
+            hidden: unreadable.read().is_some(),
             class: if *state.content_full_width.read() { "full-width" },
             style: "{typography}",
             article {
@@ -153,9 +174,13 @@ fn use_file_loader(
     location: ReadSignal<Location>,
     html: Signal<String>,
     loaded: Signal<Option<Location>>,
+    mut read_as: CopyValue<Option<Revision>>,
     mut state: AppState,
 ) {
     let turns = use_hook(LoadTurns::default);
+    // Where the reader was in a document that then could not be read. The error
+    // page is short, so by the next read the window is at the top of it.
+    let mut kept_place = use_hook(|| CopyValue::new(None::<(Location, ScrollAnchor)>));
     use_effect(move || {
         let location = location();
         let turn = turns.begin();
@@ -170,11 +195,17 @@ fn use_file_loader(
         // be a while after the document has gone.
         let _ = document::eval("window.Arto?.linkPreview?.hide?.();");
 
+        if let Some((_, place)) = kept_place.take().filter(|(at, _)| *at == location) {
+            state.pending_scroll_anchor.set(Some(place));
+        }
+        let place = *state.pending_scroll_anchor.peek();
+
         // Handle scroll position SYNCHRONOUSLY before spawning async task.
         // This ensures the onRenderComplete callback is registered before
         // MutationObserver triggers #executeBatchRender().
         handle_scroll_anchor(&mut state);
 
+        read_as.set(crate::sources::revision(&location));
         spawn(async move {
             tracing::info!(%location, "Loading and rendering a document");
 
@@ -191,6 +222,14 @@ fn use_file_loader(
                     text: content,
                     markdown,
                 }) => {
+                    // Before the text, which is drawn into a page out of sight
+                    // until then.
+                    if state.document.peek().content != DocumentContent::File(location.clone()) {
+                        let read = location.clone();
+                        state.update_document(move |document| {
+                            document.content = DocumentContent::File(read);
+                        });
+                    }
                     let rendered = markdown.then(|| render_to_html_with_toc(&content, &location));
                     match rendered {
                         Some(Ok(rendered)) => {
@@ -248,13 +287,17 @@ fn use_file_loader(
                 }
                 Err(reason) => {
                     // Report the failure as the document's content
-                    let failed = location.clone();
-                    state.update_document(move |document| {
-                        document.content = DocumentContent::FileError(failed, reason);
-                    });
+                    kept_place.set(place.map(|place| (location.clone(), place)));
+                    let failed = DocumentContent::FileError(location, reason);
+                    if state.document.peek().content != failed {
+                        state.update_document(move |document| document.content = failed);
+                    }
                     state.rendered_source.set(None);
                     state.reading_profile.set(None);
                     forget_changes(state);
+                    // Nor has it highlights, which the contents would go on listing.
+                    take_up(state, None);
+                    loaded.set(None);
                     html.set(String::new());
                 }
             }
@@ -530,11 +573,38 @@ async fn reapply_search(before: &str) {
     let _ = document::eval(&script).await;
 }
 
-/// Hook to watch file for changes and trigger reload
-fn use_file_watcher(location: ReadSignal<Location>, mut state: AppState) {
+/// Hook to read the document again when it changes, or when it may be back
+/// after it could not be read.
+fn use_file_watcher(
+    location: ReadSignal<Location>,
+    unreadable: ReadSignal<Option<Unreadable>>,
+    read_as: CopyValue<Option<Revision>>,
+    mut state: AppState,
+) {
+    let watched = use_memo(move || (location(), unreadable.read().is_some()));
     use_watch(
-        location,
-        |location| crate::sources::watch_document(&location),
+        watched.into(),
+        move |(location, lost): (Location, bool)| {
+            let watch = if lost {
+                crate::sources::watch_for_return(&location)
+            } else {
+                crate::sources::watch_document(&location)
+            };
+            // What happened to the file between the read and the watch is
+            // told by nothing else. A source of its own tells for itself.
+            if crate::sources::local_path(&location).is_some() {
+                let mut state = state;
+                spawn(async move {
+                    FILE_WATCHER.settled().await;
+                    if state.current_location().as_ref() == Some(&location)
+                        && crate::sources::revision(&location) != *read_as.read()
+                    {
+                        state.reload_document();
+                    }
+                });
+            }
+            watch
+        },
         move |()| {
             tracing::info!(location = ?*location.peek(), "File change detected, reloading");
             state.reload_document();
