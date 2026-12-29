@@ -7,6 +7,7 @@
  */
 
 import { html2canvasLibrary } from "@arto-app/markdown/libraries";
+import { cloneWithPaintedSvgs } from "./capture-svg";
 import { scrollContainer } from "./scroll-destination";
 import { readSourceRange } from "./source-range";
 import * as viewportQueue from "@arto-app/markdown/viewport-queue";
@@ -119,28 +120,32 @@ async function draw(
 
   const rect = element.getBoundingClientRect();
   const scroller = scrollContainer();
-  const canvas = await html2canvas(element, {
-    backgroundColor: getComputedStyle(document.body).backgroundColor || null,
-    scale: scaleFor(rect.width, rect.height, window.devicePixelRatio || 1),
-    logging: false,
-    useCORS: true,
-    onclone: (clonedDocument) => {
-      for (const button of clonedDocument.querySelectorAll<HTMLElement>(".copy-button")) {
-        button.style.display = "none";
-      }
-      // The clone keeps the reader's scroll, so a block scrolled out of view
-      // would be cut away by the scroller it sits in. Letting the scroller
-      // grow to its content puts every block inside it.
-      if (unclip && scroller?.classList.contains("content")) {
-        const clonedScroller = clonedDocument.querySelector<HTMLElement>(".content");
-        if (clonedScroller) {
-          clonedScroller.style.overflow = "visible";
-          clonedScroller.style.height = "auto";
-          clonedScroller.style.maxHeight = "none";
-        }
-      }
-    },
-  });
+  const canvas = await cloneWithPaintedSvgs(
+    (svg) => isPictured(svg, element, rect, unclip),
+    () =>
+      html2canvas(element, {
+        backgroundColor: getComputedStyle(document.body).backgroundColor || null,
+        scale: scaleFor(rect.width, rect.height, window.devicePixelRatio || 1),
+        logging: false,
+        useCORS: true,
+        onclone: (clonedDocument) => {
+          for (const button of clonedDocument.querySelectorAll<HTMLElement>(".copy-button")) {
+            button.style.display = "none";
+          }
+          // The clone keeps the reader's scroll, so a block scrolled out of view
+          // would be cut away by the scroller it sits in. Letting the scroller
+          // grow to its content puts every block inside it.
+          if (unclip && scroller?.classList.contains("content")) {
+            const clonedScroller = clonedDocument.querySelector<HTMLElement>(".content");
+            if (clonedScroller) {
+              clonedScroller.style.overflow = "visible";
+              clonedScroller.style.height = "auto";
+              clonedScroller.style.maxHeight = "none";
+            }
+          }
+        },
+      }),
+  );
 
   const url = canvas.toDataURL("image/png");
   const comma = url.indexOf(",");
@@ -148,4 +153,25 @@ async function draw(
     return null;
   }
   return { png: url.slice(comma + 1), width: canvas.width, height: canvas.height };
+}
+
+/**
+ * Whether `svg` shows in a picture of `element`, which is at `rect`. A block
+ * is drawn whole, wherever it stands; the view cuts off what is scrolled
+ * away. A copy button is taken out of the picture either way.
+ */
+function isPictured(svg: Element, element: Element, rect: DOMRect, whole: boolean): boolean {
+  if (!element.contains(svg) || svg.closest(".copy-button")) {
+    return false;
+  }
+  if (whole) {
+    return true;
+  }
+  const place = svg.getBoundingClientRect();
+  return (
+    place.bottom > rect.top &&
+    place.top < rect.bottom &&
+    place.right > rect.left &&
+    place.left < rect.right
+  );
 }
