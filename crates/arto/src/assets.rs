@@ -317,6 +317,22 @@ mod tests {
         assert_eq!(respond("/assets/").status(), 404);
     }
 
+    /// Built-in models run on Metal on Apple Silicon, where the engines would
+    /// only make the download bigger.
+    #[test]
+    fn the_webgpu_engines_are_served_only_where_they_run() {
+        let expected = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            404
+        } else {
+            200
+        };
+        assert_eq!(respond("/assets/translation.wasm").status(), expected);
+        assert_eq!(
+            respond("/assets/translation-compat.wasm").status(),
+            expected
+        );
+    }
+
     /// The registry, not the path in the URL, is what decides that an image
     /// may be read: an id no render handed over names nothing.
     #[tokio::test]
