@@ -1,7 +1,5 @@
-//! Drivers included in Arto, and their credentials kept outside configuration.
-
-use crate::config::BuiltinDriver;
-use arto_driver_slite::SliteDriver;
+//! The secrets of mounted sources, kept outside the configuration, and the
+//! check that a source can be reached.
 
 const SERVICE: &str = "Arto driver API key";
 
@@ -9,7 +7,7 @@ fn entry(id: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(SERVICE, id).map_err(|error| error.to_string())
 }
 
-fn read_key(id: &str) -> Result<Option<String>, String> {
+pub(crate) fn read_key(id: &str) -> Result<Option<String>, String> {
     match entry(id)?.get_password() {
         Ok(key) => Ok(Some(key)),
         Err(keyring::Error::NoEntry) => Ok(None),
@@ -52,28 +50,16 @@ async fn blocking<T: Send + 'static>(
         .map_err(|error| error.to_string())?
 }
 
-/// Serve a bundled driver over standard input/output, before GUI startup.
-pub fn serve(driver: BuiltinDriver, mount: &str) -> Result<(), String> {
-    match driver {
-        BuiltinDriver::Slite => {
-            let driver = match read_key(mount)? {
-                Some(key) => SliteDriver::with_api_key(key),
-                None => SliteDriver::new(),
-            };
-            arto_driver::serve(driver, std::io::stdin().lock(), std::io::stdout())
-                .map_err(|error| error.to_string())
-        }
-    }
-}
-
 /// Test a definition without replacing live sources or retaining its process.
 pub(crate) async fn check(mount: crate::config::Mount) -> Result<String, String> {
     blocking(move || {
-        use crate::mounts::{Connector, ProcessConnector};
-        let mut connection = ProcessConnector.connect(&mount, Box::new(|_| {}))?;
+        use crate::mounts::{reader_message, Connector, ProcessConnector};
+        let mut connection = ProcessConnector
+            .connect(&mount, Box::new(|_| {}))
+            .map_err(|failure| reader_message(&failure))?;
         let answer = connection
             .client
-            .initialize(mount.settings.clone())
+            .initialize(connection.settings)
             .map(|answer| answer.root.title)
             .map_err(|error| error.to_string());
         connection.client.exit();

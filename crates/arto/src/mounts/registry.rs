@@ -21,6 +21,9 @@ pub type OnChanged = Box<dyn Fn(ChangedParams) + Send + 'static>;
 /// and the process it runs in, when there is one.
 pub struct Connection {
     pub client: Client,
+    /// What `initialize` hands the driver: the mount's settings, and its
+    /// secret when it has one.
+    pub settings: serde_json::Value,
     pub process: Option<Box<dyn DriverProcess>>,
 }
 
@@ -64,7 +67,7 @@ const EXIT_GRACE: Duration = Duration::from_secs(3);
 pub trait Connector: Send + Sync + 'static {
     /// Start the driver `mount` names, handing what it says changed to
     /// `on_changed`. The error is why it could not be started.
-    fn connect(&self, mount: &Mount, on_changed: OnChanged) -> Result<Connection, String>;
+    fn connect(&self, mount: &Mount, on_changed: OnChanged) -> Result<Connection, Failure>;
 }
 
 /// How far a mount's driver has come.
@@ -646,11 +649,11 @@ impl Registry {
             let mount = slot.mount.id.clone();
             Box::new(move |params: ChangedParams| changed(&inner, &mount, params.keys))
         };
-        let Connection { client, process } = self
-            .inner
-            .connector
-            .connect(&slot.mount, on_changed)
-            .map_err(Failure::NotStarted)?;
+        let Connection {
+            client,
+            settings,
+            process,
+        } = self.inner.connector.connect(&slot.mount, on_changed)?;
         {
             let status = slot.status.lock();
             if slot.stops.load(Ordering::SeqCst) != stops {
@@ -660,7 +663,7 @@ impl Registry {
             }
             *slot.connecting.lock() = Some((client.clone(), process));
         }
-        let initialized = client.initialize(slot.mount.settings.clone());
+        let initialized = client.initialize(settings);
         let connecting = {
             let _status = slot.status.lock();
             slot.connecting.lock().take()

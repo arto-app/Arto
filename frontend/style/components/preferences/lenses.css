@@ -404,3 +404,45 @@ textarea.lens-input {
   color: var(--text-secondary);
   font-size: var(--font-size-lg);
 }
+
+/* An extension: what it is, where it comes from and what adding it means. */
+.extension-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.extension-card p,
+.extension-missing p {
+  margin: 0;
+}
+
+.extension-offer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.extension-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.extension-source {
+  font-size: var(--font-size-md);
+  overflow-wrap: anywhere;
+}
+
+.extension-finder {
+  padding-top: 8px;
+}
+
+.extension-missing {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 14px 12px;
+}

@@ -220,7 +220,7 @@ dependencies = [
  "arboard",
  "arto-config",
  "arto-driver",
- "arto-driver-slite",
+ "arto-extension",
  "arto-keybindings",
  "arto-lsp",
  "arto-markdown",
@@ -309,18 +309,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "arto-driver-slite"
+name = "arto-extension"
 version = "0.0.0"
 dependencies = [
  "arto-driver",
- "chrono",
+ "arto-types",
  "indoc",
- "percent-encoding",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
- "tracing-subscriber",
  "ureq",
 ]
 

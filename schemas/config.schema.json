@@ -1174,14 +1174,10 @@
           "type": "string"
         },
         "driver": {
-          "description": "A driver included in Arto. Omit `command` when choosing one.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/BuiltinDriver"
-            },
-            {
-              "type": "null"
-            }
+          "description": "The id of the extension that is the driver, as added in Preferences.\nOmit `command` when choosing one.",
+          "type": [
+            "string",
+            "null"
           ]
         },
         "command": {
@@ -1200,13 +1196,6 @@
         "label"
       ],
       "additionalProperties": false
-    },
-    "BuiltinDriver": {
-      "description": "Drivers included in the application, requiring no separate executable.",
-      "type": "string",
-      "enum": [
-        "slite"
-      ]
     }
   }
 }

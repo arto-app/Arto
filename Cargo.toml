@@ -38,6 +38,7 @@ readme = "README.md"
 # patch that stamps `[workspace.package]` above stamps these in the same pass.
 arto-config = { path = "crates/arto-config", version = "0.0.0" }
 arto-driver = { path = "crates/arto-driver", version = "0.0.0" }
+arto-extension = { path = "crates/arto-extension", version = "0.0.0" }
 arto-lsp = { path = "crates/arto-lsp", version = "0.0.0" }
 arto-keybindings = { path = "crates/arto-keybindings", version = "0.0.0" }
 arto-mcp = { path = "crates/arto-mcp", version = "0.0.0" }
@@ -65,3 +66,4 @@ tempfile = "3.27.0"
 thiserror = "2.0.20"
 toml_edit = "0.25.17"
 tracing = "0.1.44"
+ureq = "3.6"

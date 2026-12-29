@@ -1,3 +1,4 @@
+use arto_types::is_extension_id;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -15,9 +16,10 @@ pub struct Mount {
     pub id: String,
     /// What the panel calls the source.
     pub label: String,
-    /// A driver included in Arto. Omit `command` when choosing one.
+    /// The id of the extension that is the driver, as added in Preferences.
+    /// Omit `command` when choosing one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver: Option<BuiltinDriver>,
+    pub driver: Option<String>,
     /// The driver to start: the program, then its arguments. It is run as
     /// is, without a shell.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -26,13 +28,6 @@ pub struct Mount {
     /// which channels. What it may hold is the driver's to say.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub settings: Value,
-}
-
-/// Drivers included in the application, requiring no separate executable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum BuiltinDriver {
-    Slite,
 }
 
 /// A new source's stable identity, without taking one already in use.
@@ -57,8 +52,10 @@ pub enum MountError {
     DuplicateId(String),
     #[error("mount {0:?} has no command to start its driver")]
     NoCommand(String),
-    #[error("mount {0:?} names both an included driver and an external command")]
+    #[error("mount {0:?} names both an extension and a command")]
     DriverAndCommand(String),
+    #[error("mount {0:?} names its driver by something that is not an extension's id")]
+    InvalidDriver(String),
 }
 
 /// The mounts that can be offered, and what is wrong with the others.
@@ -105,6 +102,12 @@ fn own_problem(mount: &Mount) -> Option<MountError> {
         Some(MountError::InvalidId(mount.id.clone()))
     } else if mount.driver.is_some() && !mount.command.is_empty() {
         Some(MountError::DriverAndCommand(mount.id.clone()))
+    } else if mount
+        .driver
+        .as_ref()
+        .is_some_and(|driver| !is_extension_id(driver))
+    {
+        Some(MountError::InvalidDriver(mount.id.clone()))
     } else if mount.driver.is_none()
         && mount
             .command
@@ -227,24 +230,37 @@ mod tests {
     }
 
     #[test]
-    fn a_built_in_driver_needs_no_external_program() {
+    fn an_extension_needs_no_command() {
         let mount: Mount = serde_json::from_value(json!({
             "id": "slite", "label": "Team", "driver": "slite"
         }))
         .unwrap();
-        assert_eq!(mount.driver, Some(BuiltinDriver::Slite));
+        assert_eq!(mount.driver, Some("slite".to_string()));
         assert!(mount.command.is_empty());
         assert!(usable_mounts(&[mount]).1.is_empty());
     }
 
     #[test]
-    fn a_mount_cannot_name_both_a_built_in_driver_and_a_program() {
+    fn a_mount_cannot_name_both_an_extension_and_a_command() {
         let mut mount = mount("slite");
-        mount.driver = Some(BuiltinDriver::Slite);
+        mount.driver = Some("slite".to_string());
         assert_eq!(
             usable_mounts(&[mount]).1,
             [MountError::DriverAndCommand("slite".into())]
         );
+    }
+
+    #[test]
+    fn a_mount_whose_driver_cannot_be_an_extension_is_left_out() {
+        for driver in ["", "../slite", "Slite"] {
+            let mut mount = mount("wiki");
+            mount.command.clear();
+            mount.driver = Some(driver.to_string());
+            assert_eq!(
+                usable_mounts(&[mount]).1,
+                [MountError::InvalidDriver("wiki".into())]
+            );
+        }
     }
 
     #[test]
