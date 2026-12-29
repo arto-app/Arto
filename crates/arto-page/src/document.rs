@@ -288,6 +288,26 @@ mod tests {
     }
 
     #[test]
+    fn test_build_document_can_paint_every_theme_there_is() {
+        for theme in ColorTheme::ALL {
+            let html = build_document(
+                "<p>hi</p>",
+                &PageOptions {
+                    light_theme: theme,
+                    dark_theme: theme,
+                    ..PageOptions::default()
+                },
+            );
+
+            assert!(html.contains(&format!("[data-theme={theme}]{{", theme = theme.as_str())));
+            let mut named = html
+                .match_indices("[data-theme=")
+                .map(|(at, marker)| html[at + marker.len()..].split(']').next().unwrap());
+            assert!(named.all(|name| name == theme.as_str()));
+        }
+    }
+
+    #[test]
     fn test_build_document_has_no_premature_script_termination() {
         let html = build_document("<p>hi</p>", &PageOptions::default());
 

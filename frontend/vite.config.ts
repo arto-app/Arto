@@ -3,6 +3,7 @@ import path from "path";
 import fs from "fs";
 
 import { type BundleConsumer, syncBundlePlugin } from "./build/sync-bundle";
+import { namedThemesCss } from "./build/named-themes";
 import { writeIfChanged } from "./build/write-if-changed";
 
 import icons from "./icons.json" with { type: "json" };
@@ -61,6 +62,18 @@ function iconSpritePlugin(): Plugin {
   };
 }
 
+function namedThemesPlugin(): Plugin {
+  return {
+    name: "named-themes-generator",
+    buildStart() {
+      writeIfChanged(
+        path.join(import.meta.dirname, "style/generated/named-themes.css"),
+        namedThemesCss(),
+      );
+    },
+  };
+}
+
 /**
  * Crates that embed the bundle. The library bundles the page also needs come
  * with the released `arto-markdown` crate, built from the same package this
@@ -99,7 +112,12 @@ export default defineConfig(({ mode }) => {
   return {
     base: "/assets/frontend/",
     root: ".",
-    plugins: [translationWasmPlugin(), iconSpritePlugin(), syncBundlePlugin(consumers, production)],
+    plugins: [
+      translationWasmPlugin(),
+      iconSpritePlugin(),
+      namedThemesPlugin(),
+      syncBundlePlugin(consumers, production),
+    ],
     build: {
       outDir,
       // In dev mode, keep existing files for incremental updates

@@ -40,7 +40,8 @@ impl From<ThemeArg> for Theme {
 #[derive(Debug, Clone, Args)]
 pub struct PageArgs {
     /// Markdown file to render
-    pub input: PathBuf,
+    #[arg(required_unless_present = "theme_licenses")]
+    pub input: Option<PathBuf>,
     /// Write the page to this file instead of standard output
     #[arg(short, long, value_name = "FILE")]
     pub output: Option<PathBuf>,
@@ -60,6 +61,10 @@ pub struct PageArgs {
     /// Leave bare URLs as plain text instead of turning them into links
     #[arg(long)]
     pub no_auto_link_urls: bool,
+    /// Print where the editor colour themes come from and their licences,
+    /// instead of rendering a file
+    #[arg(long, exclusive = true)]
+    pub theme_licenses: bool,
 }
 
 impl PageArgs {
@@ -89,18 +94,22 @@ impl PageArgs {
     }
 }
 
-/// Render `args.input` and write the page to `args.output` or standard output.
+/// Write what `args` asks for, the page of `args.input` or the themes'
+/// licences, to `args.output` or standard output.
 pub fn run(args: &PageArgs) -> Result<(), PageError> {
-    let html = render_file(&args.input, &args.options()?)?;
+    let text = match &args.input {
+        Some(input) => render_file(input, &args.options()?)?,
+        None => crate::theme_licenses(),
+    };
     match &args.output {
-        Some(output) => std::fs::write(output, html).map_err(|source| PageError::Write {
+        Some(output) => std::fs::write(output, text).map_err(|source| PageError::Write {
             path: output.clone(),
             source,
         }),
         None => {
             let mut stdout = std::io::stdout().lock();
             stdout
-                .write_all(html.as_bytes())
+                .write_all(text.as_bytes())
                 .and_then(|()| stdout.flush())
                 .map_err(PageError::WriteStdout)
         }
@@ -175,13 +184,14 @@ mod tests {
 
     fn args(input: &str) -> PageArgs {
         PageArgs {
-            input: PathBuf::from(input),
+            input: Some(PathBuf::from(input)),
             output: None,
             config: None,
             no_config: true,
             theme: None,
             no_csp: false,
             no_auto_link_urls: false,
+            theme_licenses: false,
         }
     }
 

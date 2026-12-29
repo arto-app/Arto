@@ -14,10 +14,10 @@ use serde::{Deserialize, Serialize};
 pub struct ThemeConfig {
     /// Default theme preference
     pub default_theme: Theme,
-    /// Which of GitHub's themes to paint in light mode
+    /// Which theme to paint in light mode
     #[serde(default)]
     pub light_theme: ColorTheme,
-    /// Which of GitHub's themes to paint in dark mode
+    /// Which theme to paint in dark mode
     #[serde(default = "dark_theme_default")]
     pub dark_theme: ColorTheme,
     /// Behavior on app startup: "default" or "last_closed"
