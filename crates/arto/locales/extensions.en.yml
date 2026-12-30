@@ -1,6 +1,9 @@
 extensions:
   title: "Extensions"
-  lede: "An extension is a driver for one service, released on GitHub by its author. Arto contacts GitHub only when you find an extension, add it or check it for updates."
+  lede: "An extension is a driver for one service or an engine that runs the models of the Built-in lenses, released on GitHub by its author. Arto contacts GitHub only when you find an extension, add it or check it for updates."
+  kind:
+    driver: "Driver"
+    engine: "Engine"
   repository: "GitHub repository"
   find: "Find extension"
   finding: "Looking on GitHub…"

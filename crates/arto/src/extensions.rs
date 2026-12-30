@@ -1,4 +1,4 @@
-//! The driver extensions the reader added in Preferences.
+//! The extensions the reader added in Preferences.
 //!
 //! Finding and installing are only ever asked for by the reader: nothing here
 //! runs at launch or on a timer.
@@ -116,7 +116,7 @@ pub(crate) fn reader_message(error: &Error) -> String {
 #[cfg(test)]
 pub(crate) mod fake {
     use super::*;
-    use arto_extension::Transport;
+    use arto_extension::{Kind, Transport};
     use sha2::{Digest, Sha256};
     use std::io::Read;
 
@@ -146,32 +146,52 @@ pub(crate) mod fake {
     }
 
     pub(crate) fn offer(id: &str, secret: bool, program: &[u8]) -> Offer {
-        host(id, secret, program)
-            .latest(&repository(id).parse().unwrap())
+        host(Kind::Driver, id, secret, program)
+            .latest(&repository(Kind::Driver, id).parse().unwrap())
             .unwrap()
     }
 
     pub(crate) fn install(store: &Store, id: &str, secret: bool, program: &[u8]) -> Installed {
         store
-            .install(&offer(id, secret, program), &host(id, secret, program))
+            .install(
+                &offer(id, secret, program),
+                &host(Kind::Driver, id, secret, program),
+            )
             .unwrap()
     }
 
-    fn repository(id: &str) -> String {
-        format!("acme/arto-driver-{id}")
+    /// An engine `id` whose program is `program`, installed in `store`.
+    pub(crate) fn install_engine(store: &Store, id: &str, program: &[u8]) -> Installed {
+        let host = host(Kind::Engine, id, false, program);
+        let offer = host
+            .latest(&repository(Kind::Engine, id).parse().unwrap())
+            .unwrap();
+        store.install(&offer, &host).unwrap()
     }
 
-    fn host(id: &str, secret: bool, program: &[u8]) -> Releases<Host> {
+    fn repository(kind: Kind, id: &str) -> String {
+        match kind {
+            Kind::Driver => format!("acme/arto-driver-{id}"),
+            Kind::Engine => format!("acme/arto-engine-{id}"),
+        }
+    }
+
+    fn host(kind: Kind, id: &str, secret: bool, program: &[u8]) -> Releases<Host> {
         let sha256: String = Sha256::digest(program)
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
+        let (kind_name, description) = match kind {
+            Kind::Driver => ("driver", format!("Read {id}")),
+            Kind::Engine => ("engine", format!("Run models on {id}")),
+        };
         let mut manifest = serde_json::json!({
-            "manifestVersion": 1,
+            "manifestVersion": 2,
+            "kind": kind_name,
             "id": id,
             "name": id.to_uppercase(),
             "version": "1.0.0",
-            "description": format!("Read {id}"),
+            "description": description,
             "protocolVersion": 1,
             "executables": {
                 arto_extension::current_target(): {"asset": "driver", "sha256": sha256}
@@ -187,7 +207,7 @@ pub(crate) mod fake {
         Releases::on(
             HOST,
             Host {
-                repository: repository(id),
+                repository: repository(kind, id),
                 manifest: manifest.to_string(),
                 program: program.to_vec(),
             },

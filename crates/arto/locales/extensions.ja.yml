@@ -1,6 +1,9 @@
 extensions:
   title: "拡張"
-  lede: "拡張は、各サービスに対応したドライバーです。作者が GitHub で配布しています。Arto が GitHub に接続するのは、拡張の検索・追加・更新の確認を行ったときだけです。"
+  lede: "拡張は、各サービスに対応したドライバー、または Built-in レンズのモデルを動かすエンジンです。作者が GitHub で配布しています。Arto が GitHub に接続するのは、拡張の検索・追加・更新の確認を行ったときだけです。"
+  kind:
+    driver: "ドライバー"
+    engine: "エンジン"
   repository: "GitHub リポジトリ"
   find: "拡張を探す"
   finding: "GitHub を確認中…"

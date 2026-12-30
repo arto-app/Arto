@@ -1,5 +1,5 @@
 use crate::config::{unused_mount_id, Config, Mount};
-use arto_extension::{Installed, Secret};
+use arto_extension::{Installed, Kind, Secret};
 use dioxus::prelude::*;
 use rust_i18n::t;
 
@@ -53,16 +53,20 @@ pub fn DriversTab(config: Signal<Config>) -> Element {
 fn DriversPane(mut config: Signal<Config>, installed: Signal<Vec<Installed>>) -> Element {
     let mut chosen = use_signal(|| None::<String>);
     let mut opened = use_signal(|| None::<String>);
+    let drivers = use_memo(move || {
+        installed
+            .read()
+            .iter()
+            .filter(|extension| extension.manifest.kind == Kind::Driver)
+            .cloned()
+            .collect::<Vec<_>>()
+    });
     // What the reader picked, as long as it is there to pick.
     let selected = use_memo(move || {
-        let installed = installed.read();
+        let drivers = drivers.read();
         chosen()
-            .filter(|id| id == CUSTOM || find(&installed, id).is_some())
-            .or_else(|| {
-                installed
-                    .first()
-                    .map(|extension| extension.manifest.id.clone())
-            })
+            .filter(|id| id == CUSTOM || find(&drivers, id).is_some())
+            .or_else(|| drivers.first().map(|driver| driver.manifest.id.clone()))
             .unwrap_or_else(|| CUSTOM.to_string())
     });
     rsx! {
@@ -80,11 +84,11 @@ fn DriversPane(mut config: Signal<Config>, installed: Signal<Vec<Installed>>) ->
                     class: "preference-select",
                     "aria-label": t!("preferences.drivers.kind").to_string(),
                     onchange: move |event| chosen.set(Some(event.value())),
-                    for extension in installed() {
-                        option { key: "{extension.manifest.id}",
-                            value: "{extension.manifest.id}",
-                            selected: selected() == extension.manifest.id,
-                            "{extension.manifest.name}"
+                    for driver in drivers() {
+                        option { key: "{driver.manifest.id}",
+                            value: "{driver.manifest.id}",
+                            selected: selected() == driver.manifest.id,
+                            "{driver.manifest.name}"
                         }
                     }
                     option { value: CUSTOM, selected: selected() == CUSTOM,
@@ -95,7 +99,7 @@ fn DriversPane(mut config: Signal<Config>, installed: Signal<Vec<Installed>>) ->
                     onclick: move |_| {
                         let mount = new_mount(
                             &config.read().mounts,
-                            find(&installed.read(), &selected()),
+                            find(&drivers.read(), &selected()),
                         );
                         opened.set(Some(mount.id.clone()));
                         config.write().mounts.push(mount);
@@ -536,6 +540,23 @@ mod tests {
         });
         assert!(html.contains("value=\"wiki\""), "{html}");
         assert_eq!(html.matches("<option").count(), 2, "{html}");
+    }
+
+    #[test]
+    fn an_engine_is_not_offered_as_a_source() {
+        let html = render(|| {
+            let config = use_signal(Config::default);
+            let installed = use_signal(|| {
+                let dir = tempfile::tempdir().unwrap();
+                vec![
+                    fake::install_engine(&Store::new(dir.path()), "llama", b"program"),
+                    wiki(),
+                ]
+            });
+            rsx! { DriversPane { config, installed } }
+        });
+        assert!(!html.contains("value=\"llama\""), "{html}");
+        assert!(html.contains("value=\"wiki\" selected=true"), "{html}");
     }
 
     #[test]
