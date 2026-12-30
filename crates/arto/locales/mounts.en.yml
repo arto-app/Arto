@@ -1,4 +1,5 @@
 mounts:
+  not_installed: "This source needs the extension \"%{id}\", which is not installed. Add it in Preferences > Drivers."
   not_started: "The driver could not be started: %{error}"
   unreachable: "The driver stopped answering. Open the source again to restart it."
   unknown: "This source is not mounted any more."

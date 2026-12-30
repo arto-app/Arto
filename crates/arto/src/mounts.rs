@@ -38,6 +38,9 @@ pub enum Failure {
     /// The driver refused, in words for the reader.
     #[error("{0}")]
     Refused(String),
+    /// The mount's driver is an extension that is not installed.
+    #[error("the extension {0:?} is not installed")]
+    NotInstalled(String),
     /// The driver's program could not be started.
     #[error("the driver could not be started: {0}")]
     NotStarted(String),
@@ -62,6 +65,7 @@ pub fn reader_message(failure: &Failure) -> String {
         Failure::SignInRequired(message)
         | Failure::NotFound(message)
         | Failure::Refused(message) => message.clone(),
+        Failure::NotInstalled(id) => t!("mounts.not_installed", id = id).into_owned(),
         Failure::NotStarted(error) => t!("mounts.not_started", error = error).into_owned(),
         Failure::Unreachable(_) => t!("mounts.unreachable").into_owned(),
         Failure::Unknown => t!("mounts.unknown").into_owned(),

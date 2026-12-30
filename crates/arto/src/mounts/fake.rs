@@ -206,7 +206,7 @@ pub(crate) struct FakeConnector {
 }
 
 impl Connector for FakeConnector {
-    fn connect(&self, _: &Mount, on_changed: OnChanged) -> Result<Connection, String> {
+    fn connect(&self, mount: &Mount, on_changed: OnChanged) -> Result<Connection, Failure> {
         self.probe.connects.fetch_add(1, Ordering::SeqCst);
         let (driver_input, arto_output) = pipe();
         let (arto_input, driver_output) = pipe();
@@ -216,6 +216,7 @@ impl Connector for FakeConnector {
         std::thread::spawn(move || serve(driver, driver_input, driver_output));
         Ok(Connection {
             client: Client::connect(arto_input, arto_output, on_changed),
+            settings: mount.settings.clone(),
             process: Some(Box::new(FakeProcess {
                 probe: self.probe.clone(),
             })),
@@ -250,8 +251,10 @@ impl DriverProcess for FakeProcess {
 pub(crate) struct Unstartable;
 
 impl Connector for Unstartable {
-    fn connect(&self, _: &Mount, _: OnChanged) -> Result<Connection, String> {
-        Err("wiki-driver: No such file or directory".into())
+    fn connect(&self, _: &Mount, _: OnChanged) -> Result<Connection, Failure> {
+        Err(Failure::NotStarted(
+            "wiki-driver: No such file or directory".into(),
+        ))
     }
 }
 

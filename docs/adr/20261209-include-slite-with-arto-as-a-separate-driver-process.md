@@ -1,6 +1,6 @@
 # Include Slite with Arto as a separate driver process
 
-Status: Accepted
+Status: Superseded by [Install drivers as extensions from their own releases](./20261229-install-drivers-as-extensions-from-their-own-releases.md)
 
 ## Context
 

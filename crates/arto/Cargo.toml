@@ -28,7 +28,7 @@ anyhow.workspace = true
 arboard = "3.6.1"
 arto-config.workspace = true
 arto-driver.workspace = true
-arto-driver-slite = { path = "../arto-driver-slite" }
+arto-extension.workspace = true
 arto-lsp.workspace = true
 arto-mcp.workspace = true
 arto-keybindings.workspace = true
@@ -61,7 +61,7 @@ thiserror.workspace = true
 tokio = { version = "1.52.3", features = ["io-util", "process", "rt", "sync", "time"] }
 tracing.workspace = true
 pulldown-cmark = { version = "0.13.6", default-features = false }
-ureq = "3.4"
+ureq.workspace = true
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 uuid = { version = "1.0", features = ["v4"] }
 display-info = "0.5.9"
