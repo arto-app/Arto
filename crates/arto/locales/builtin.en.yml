@@ -18,7 +18,23 @@ builtin:
   model_registration: Register for commercial use
   model_details: Model details
   not_downloaded: Download the model in Preferences → Lenses, then regenerate this lens.
-  host_unavailable: The local translation engine is unavailable. Regenerate the lens to continue.
+  no_engine: Built-in lenses need an engine extension. Add it in Preferences → Lenses, then regenerate this lens.
+  engine_unavailable: "The engine could not be started: %{reason}"
+  engine_unsupported: "This computer cannot run the engine: %{reason}"
+  engine_lacks:
+    translate: The engine added does not translate. This lens needs an engine that does.
+    chat: The engine added does not chat. This lens needs an engine that does.
+  engine:
+    title: Engine
+    description: Built-in lenses run their models in an engine extension, a program released on GitHub by its author and added here like a driver. Arto starts it when a Built-in lens needs it and stops it after a while unused.
+    missing: No engine is added yet. Built-in lenses cannot run until one is.
+    installed: "%{name} %{version} · %{backend}"
+    unsupported: "This computer cannot run the engine: %{reason}"
+    device:
+      label: Run models on
+      description: Auto lets the engine use the GPU it finds and falls back to the processor when the GPU fails. CPU keeps the models on the processor, which is slower but works on every machine.
+      auto: Auto
+      cpu: CPU
   failed: "Built-in inference failed: %{reason}"
   invalid_output: The model did not return a complete answer. The original text is kept.
   context_hint: 512–32768 tokens. Leave empty for 4096.

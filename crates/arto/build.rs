@@ -67,10 +67,6 @@ fn stamp_version() {
 /// next to the executable. Raw they add about 8 MB to a 26 MB binary,
 /// compressed about 2.5 MB.
 ///
-/// Apple Silicon runs built-in models on Metal, so its binary leaves out the
-/// WebGPU engines. The target decides, not the host: the macOS app is built on
-/// Linux.
-///
 /// A debug build embeds nothing — `src/assets/frontend.rs` reads the same
 /// files from the source tree at run time — and nothing is watched here
 /// either, so editing a stylesheet stays a job for the development loop's
@@ -81,15 +77,7 @@ fn compress_frontend() {
     }
 
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR is set by cargo"));
-    let target = |name: &str| std::env::var(name).unwrap_or_default();
-    let metal =
-        target("CARGO_CFG_TARGET_OS") == "macos" && target("CARGO_CFG_TARGET_ARCH") == "aarch64";
-    let engines: &[&str] = if metal {
-        &[]
-    } else {
-        &["translation.wasm", "translation-compat.wasm"]
-    };
-    for name in ["main.js", "main.css"].iter().chain(engines) {
+    for name in ["main.js", "main.css"] {
         let source = Path::new("assets/frontend").join(name);
         println!("cargo:rerun-if-changed={}", source.display());
         compress(&source, &out_dir.join(format!("{name}.gz")));

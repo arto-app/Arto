@@ -158,8 +158,6 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-pub(crate) const MAX_WEBGPU_MODEL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-
 pub(crate) const PLAMO_ID: &str = arto_config::TranslationModel::Plamo.id();
 
 /// A managed model id or a reader-selected local GGUF file.
@@ -207,20 +205,6 @@ pub(crate) fn identity(model: &str) -> String {
         ),
         Err(_) => path.display().to_string(),
     }
-}
-
-// Only a model selected by a lens is exposed to the WebView. A URL cannot
-// select an arbitrary filesystem path.
-static EXPOSED: LazyLock<Mutex<std::collections::HashMap<String, PathBuf>>> =
-    LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
-#[cfg(any(not(all(target_os = "macos", target_arch = "aarch64")), test))]
-pub(crate) fn expose(path: PathBuf) -> String {
-    let key = super::model_key(&path);
-    EXPOSED.lock().insert(key.clone(), path);
-    key
-}
-pub(crate) fn exposed(key: &str) -> Option<PathBuf> {
-    EXPOSED.lock().get(key).cloned()
 }
 
 #[cfg(test)]

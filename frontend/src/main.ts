@@ -36,5 +36,3 @@ export {
   getImageDimensions,
   copyImageToClipboard,
 } from "./image-window-controller";
-
-export { completeBuiltin, cancelBuiltin, disposeBuiltin } from "./builtin-inference";
