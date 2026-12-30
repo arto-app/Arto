@@ -8,24 +8,6 @@ import { writeIfChanged } from "./build/write-if-changed";
 
 import icons from "./icons.json" with { type: "json" };
 
-function translationWasmPlugin(): Plugin {
-  return {
-    name: "translation-wasm",
-    generateBundle() {
-      for (const [name, source] of [
-        ["translation.wasm", "@wllama/wllama/esm/wasm/wllama.wasm"],
-        ["translation-compat.wasm", "@wllama/wllama-compat/wasm/wllama.wasm"],
-      ]) {
-        this.emitFile({
-          type: "asset",
-          fileName: name,
-          source: fs.readFileSync(path.join(import.meta.dirname, "node_modules", source)),
-        });
-      }
-    },
-  };
-}
-
 function iconSpritePlugin(): Plugin {
   return {
     name: "icon-sprite-generator",
@@ -86,13 +68,7 @@ const bundleConsumers: BundleConsumer[] = [
   // already carries everything it holds.
   {
     dir: path.resolve(import.meta.dirname, "../crates/arto/assets/frontend"),
-    files: [
-      "main.js",
-      "main.css",
-      "icons/tabler-sprite.svg",
-      "translation.wasm",
-      "translation-compat.wasm",
-    ],
+    files: ["main.js", "main.css", "icons/tabler-sprite.svg"],
   },
   // The page crate inlines the stylesheet and the page runtime, and takes the
   // library bundles from the renderer crate.
@@ -112,12 +88,7 @@ export default defineConfig(({ mode }) => {
   return {
     base: "/assets/frontend/",
     root: ".",
-    plugins: [
-      translationWasmPlugin(),
-      iconSpritePlugin(),
-      namedThemesPlugin(),
-      syncBundlePlugin(consumers, production),
-    ],
+    plugins: [iconSpritePlugin(), namedThemesPlugin(), syncBundlePlugin(consumers, production)],
     build: {
       outDir,
       // In dev mode, keep existing files for incremental updates

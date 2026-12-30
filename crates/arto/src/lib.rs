@@ -218,6 +218,7 @@ fn handle_app_event<T>(event: &Event<'_, T>) {
         }
         Event::LoopDestroyed => {
             mounts::stop_all();
+            builtin::stop_all();
             relaunch::on_loop_destroyed();
         }
         Event::MainEventsCleared => {

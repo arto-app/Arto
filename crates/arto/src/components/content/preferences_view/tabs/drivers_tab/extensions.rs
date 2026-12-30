@@ -113,7 +113,7 @@ fn ExtensionCard(
 /// Finds an extension in a repository the reader names, or in `repository`
 /// when it is already known, and offers it.
 #[component]
-pub(super) fn Finder(
+pub(crate) fn Finder(
     config: Signal<Config>,
     installed: Signal<Vec<Installed>>,
     repository: Option<String>,

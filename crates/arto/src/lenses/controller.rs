@@ -978,7 +978,7 @@ async fn by_block(run: Run<'_>, blocks: &[PageBlock]) {
     };
     if local {
         let runner = Runner {
-            concurrency: crate::builtin::TRANSLATIONS_IN_FLIGHT,
+            concurrency: crate::builtin::in_flight(),
             ..run.runner()
         };
         let nearest_first = async |waiting: &mut VecDeque<Job>| {

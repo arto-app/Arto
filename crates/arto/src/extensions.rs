@@ -4,8 +4,9 @@
 //! runs at launch or on a timer.
 
 use crate::utils::data_store::app_data_file;
-use arto_extension::{Error, Http, Installed, Offer, Releases, Store};
+use arto_extension::{Error, Http, Installed, Kind, Offer, Releases, Store};
 use rust_i18n::t;
+use std::future::Future;
 use std::sync::LazyLock;
 
 static STORE: LazyLock<Store> = LazyLock::new(|| Store::new(app_data_file("extensions")));
@@ -44,28 +45,56 @@ fn update_of(installed: &Installed, offer: Offer) -> Result<Option<Offer>, Error
     Ok(installed.is_replaced_by(&offer).then_some(offer))
 }
 
+/// Where the engine the Built-in lenses run on is released.
+pub(crate) const ENGINE_REPOSITORY: &str = "arto-app/arto-engine-llama";
+
 /// Install what the reader accepted, and have the sources that use it start
-/// again from it.
+/// again from it. An engine is started once right away, so that what it
+/// offers, or why it cannot run here, is known before a lens asks for it.
 pub(crate) async fn install(offer: Offer) -> Result<Installed, Error> {
-    blocking(move || {
-        let installed = store().install(&offer, &releases())?;
-        restart_sources(&installed.manifest.id);
-        store().sweep(&installed.manifest.id);
+    finishing(async move {
+        let installed = blocking(move || {
+            let installed = store().install(&offer, &releases())?;
+            restart_sources(&installed.manifest.id);
+            store().sweep(&installed.manifest.id);
+            Ok(installed)
+        })
+        .await?;
+        if installed.manifest.kind == Kind::Engine {
+            crate::builtin::engine::manager().probe(&installed).await;
+            return Ok(store().get(&installed.manifest.id).unwrap_or(installed));
+        }
         Ok(installed)
     })
     .await
 }
 
 /// Remove the extension alone: the sources that use it and their secrets are
-/// the reader's, and work again once it is added back.
+/// the reader's, and work again once it is added back. An engine running
+/// from it is stopped.
 pub(crate) async fn remove(id: String) -> Result<(), Error> {
-    blocking(move || {
-        store().remove(&id)?;
-        restart_sources(&id);
-        store().sweep(&id);
+    finishing(async move {
+        blocking(move || {
+            store().remove(&id)?;
+            restart_sources(&id);
+            store().sweep(&id);
+            Ok(())
+        })
+        .await?;
+        crate::builtin::engine::manager().stop_if_replaced().await;
         Ok(())
     })
     .await
+}
+
+/// Run `work` to its end whether or not the caller waits for it: the pane
+/// that asked may close halfway, and the engine must still follow the store.
+async fn finishing<T: Send + 'static>(
+    work: impl Future<Output = Result<T, Error>> + Send + 'static,
+) -> Result<T, Error> {
+    tokio::spawn(work)
+        .await
+        .unwrap_or_else(|error| Err(Error::Storage(error.to_string())))
 }
 
 fn releases() -> Releases<Http> {
@@ -229,5 +258,26 @@ mod tests {
         let newer = fake::offer("wiki", false, b"two");
         assert_eq!(update(newer.clone()), Ok(Some(newer)));
         assert!(update(fake::offer("other", false, b"two")).is_err());
+    }
+
+    #[tokio::test]
+    async fn what_was_begun_is_finished_when_the_one_who_asked_stops_waiting() {
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let asked = finishing({
+            let done = done.clone();
+            async move {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                done.store(true, std::sync::atomic::Ordering::Release);
+                Ok(())
+            }
+        });
+        // The caller gives up before the work is done.
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(10), asked)
+                .await
+                .is_err()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(done.load(std::sync::atomic::Ordering::Acquire));
     }
 }

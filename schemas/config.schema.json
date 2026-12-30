@@ -150,6 +150,13 @@
       },
       "default": []
     },
+    "builtin": {
+      "description": "How the Built-in lenses run their models.",
+      "$ref": "#/$defs/BuiltinConfig",
+      "default": {
+        "device": "auto"
+      }
+    },
     "mounts": {
       "description": "Sources of documents other than the disk, each read through a\ndriver of its own and shown in the panel below the folders.",
       "type": "array",
@@ -1184,6 +1191,26 @@
           "type": "string",
           "const": "document"
         }
+      ]
+    },
+    "BuiltinConfig": {
+      "description": "How the models of the Built-in lenses are run.",
+      "type": "object",
+      "properties": {
+        "device": {
+          "description": "Where the engine runs the models: `auto` lets it use the GPU it finds\nand falls back to the processor when the GPU fails; `cpu` keeps the\nmodels on the processor from the start.",
+          "$ref": "#/$defs/BuiltinDevice",
+          "default": "auto"
+        }
+      },
+      "additionalProperties": false
+    },
+    "BuiltinDevice": {
+      "description": "The processor the engine of the Built-in lenses runs on.",
+      "type": "string",
+      "enum": [
+        "auto",
+        "cpu"
       ]
     },
     "Mount": {

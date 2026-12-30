@@ -220,6 +220,7 @@ dependencies = [
  "arboard",
  "arto-config",
  "arto-driver",
+ "arto-engine",
  "arto-extension",
  "arto-keybindings",
  "arto-lsp",
@@ -247,7 +248,6 @@ dependencies = [
  "indoc",
  "keyring",
  "libc",
- "llama-cpp-2",
  "lopdf",
  "mouse_position",
  "notify-debouncer-full",
@@ -2382,15 +2382,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3e0f1c7c3a72c66fd80abe965175f7523475c0489a87d3ff9d6e8c87d87a9d2d"
 
 [[package]]
-name = "find_cuda_helper"
-version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9f9e65c593dd01ac77daad909ea4ad17f0d6d1776193fc8ea766356177abdad"
-dependencies = [
- "glob",
-]
-
-[[package]]
 name = "flate2"
 version = "1.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3764,30 +3755,6 @@ name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
-
-[[package]]
-name = "llama-cpp-2"
-version = "0.1.162"
-source = "git+https://github.com/utilityai/llama-cpp-rs?rev=afb9b5656b178bb8ae2feb836ef4f5729d91be59#afb9b5656b178bb8ae2feb836ef4f5729d91be59"
-dependencies = [
- "enumflags2",
- "llama-cpp-sys-2",
- "thiserror 2.0.21",
- "tracing",
- "tracing-core",
-]
-
-[[package]]
-name = "llama-cpp-sys-2"
-version = "0.1.162"
-source = "git+https://github.com/utilityai/llama-cpp-rs?rev=afb9b5656b178bb8ae2feb836ef4f5729d91be59#afb9b5656b178bb8ae2feb836ef4f5729d91be59"
-dependencies = [
- "cc",
- "cmake",
- "find_cuda_helper",
- "glob",
- "walkdir",
-]
 
 [[package]]
 name = "lock_api"

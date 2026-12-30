@@ -146,23 +146,29 @@ impl Store {
         installed
     }
 
-    /// Keep `notes` with the installed `id`, in place of what was kept before,
-    /// for [`Installed::notes`] to hand back. An update forgets them, since
-    /// they were learned of the version it replaced.
-    pub fn annotate(&self, id: impl AsRef<str>, notes: Value) -> Result<(), Error> {
+    /// Keep `notes`, learned of `installed`, with it, in place of what was
+    /// kept before, for [`Installed::notes`] to hand back. An update forgets
+    /// them, since they were learned of the version it replaced, and notes
+    /// of a version no longer installed are refused for the same reason.
+    pub fn annotate(&self, installed: &Installed, notes: Value) -> Result<(), Error> {
         let _changing = self.change();
-        let id = id.as_ref();
-        let installed = self
+        let id = &installed.manifest.id;
+        let current = self
             .get(id)
             .ok_or_else(|| Error::Storage(format!("{id:?} is not installed")))?;
+        if current.executable != installed.executable {
+            return Err(Error::Storage(format!(
+                "{id:?} was replaced by another version"
+            )));
+        }
         let folder = self
             .folder(id)
             .ok_or_else(|| Error::InvalidManifest("id".to_string()))?;
         write_record(
             &folder,
             &Record {
-                repository: installed.repository,
-                manifest: installed.manifest,
+                repository: current.repository,
+                manifest: current.manifest,
                 notes,
             },
         )
@@ -452,14 +458,20 @@ mod tests {
         assert_eq!(installed.notes, Value::Null);
 
         let notes = serde_json::json!({"backend": "metal"});
-        store.annotate("wiki", notes.clone()).unwrap();
+        store.annotate(&installed, notes.clone()).unwrap();
         assert_eq!(Store::new(dir.path()).get("wiki").unwrap().notes, notes);
-        assert!(store.annotate("other", notes.clone()).is_err());
 
         host.release("v2", &manifest("0.2.0", b"two"), b"two");
         let updated = install(&store, &host).unwrap();
         assert_eq!(updated.notes, Value::Null);
         assert_eq!(store.get("wiki").unwrap().notes, Value::Null);
+
+        // Learned of the replaced version, so not kept with the new one.
+        assert!(store.annotate(&installed, notes).is_err());
+        assert_eq!(store.get("wiki").unwrap().notes, Value::Null);
+
+        store.remove("wiki").unwrap();
+        assert!(store.annotate(&updated, Value::Null).is_err());
     }
 
     #[test]
