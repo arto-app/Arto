@@ -1,5 +1,17 @@
 /* Theme cards. The swatch carries `data-theme`, so the theme's own token
    block paints it — what the card shows is the palette it selects. */
+.theme-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.theme-group-title {
+  margin-bottom: 8px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
 .theme-cards {
   /* A grid rather than a wrapping flex row: `auto-fill` keeps the empty
      tracks of the last row, so the cards left over there stay the width of

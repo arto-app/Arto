@@ -157,6 +157,10 @@
                 # Shown in Preferences beside the settings of a driver, and
                 # embedded with include_str! like the translations.
                 (root + /docs/spec/drivers.md)
+                # The sources and licences of the colour themes, embedded with
+                # include_str! by the page crate.
+                (root + /frontend/themes/SOURCES.md)
+                (root + /frontend/themes/LICENSES)
                 # Dioxus.toml references the icon, Info.plist, the NSIS hook
                 # and LICENSE by relative path from the app crate. Only those
                 # subtrees are included: the Quick Look shim and the bundle

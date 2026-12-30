@@ -33,7 +33,7 @@ saved again in a shape it can read.
 | `language` | The language of Arto's own words — [Interface language](#interface-language) |
 | `fileOpen` | Which window a file handed to Arto opens in — [Opening files](#opening-files) |
 | `directory` | Where the file explorer starts — [Opening files](#opening-files) |
-| `theme` | Light, dark and which of GitHub's themes — [Theme](#theme) |
+| `theme` | Light, dark and which colour themes — [Theme](#theme) |
 | `markdown` | What the renderer reads out of the Markdown — [Markdown](#markdown) |
 | `typography` | How the text is set — [Typography](#typography) |
 | `reading` | Reading time and the marks of what changed — [Reading](#reading) |
@@ -102,13 +102,32 @@ starts with the places, Duplicate Window brings this window's folders too.
 | Key | What it sets | Default |
 | --- | --- | --- |
 | `defaultTheme` | `auto`, `light` or `dark`; `auto` follows the system | `auto` |
-| `lightTheme` | The GitHub theme painted in light mode | `light` |
-| `darkTheme` | The GitHub theme painted in dark mode | `dark` |
+| `lightTheme` | The colour theme painted in light mode | `light` |
+| `darkTheme` | The colour theme painted in dark mode | `dark` |
 | `onStartup`, `onNewWindow` | See [Startup and new windows](#startup-and-new-windows) | `default` |
 
-The GitHub themes are `light`, `light_high_contrast`, `light_colorblind` and
-`light_tritanopia` for light mode, and `dark`, `dark_dimmed`,
-`dark_high_contrast`, `dark_colorblind` and `dark_tritanopia` for dark mode.
+The themes, each valid in either mode:
+
+| | Light | Dark |
+| --- | --- | --- |
+| GitHub | `light`, `light_high_contrast`, `light_colorblind`, `light_tritanopia` | `dark`, `dark_dimmed`, `dark_high_contrast`, `dark_colorblind`, `dark_tritanopia` |
+| Nightfox | `light_dayfox`, `light_dawnfox` | `dark_nightfox`, `dark_duskfox`, `dark_nordfox`, `dark_terafox`, `dark_carbonfox` |
+| Tokyo Night | `light_tokyonight_day` | `dark_tokyonight` |
+| Catppuccin | `light_catppuccin_latte` | `dark_catppuccin_mocha` |
+| Gruvbox | `light_gruvbox` | `dark_gruvbox` |
+| Gruvbox Material | `light_gruvbox_material` | `dark_gruvbox_material` |
+| Kanagawa | `light_kanagawa_lotus` | `dark_kanagawa_wave` |
+| Rosé Pine | `light_rose_pine_dawn` | `dark_rose_pine` |
+| Dracula | | `dark_dracula` |
+| Nord | | `dark_nord` |
+| Everforest | `light_everforest` | |
+| One Half | `light_one_half` | |
+| Melange | `light_melange` | |
+| Zenbones | `light_zenbones` | |
+
+The themes that are not GitHub's keep their own backgrounds, and their other
+colours are darkened or lightened where text would otherwise be hard to read.
+Printing always gives dark text on white paper.
 
 ## Markdown
 

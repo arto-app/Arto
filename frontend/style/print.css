@@ -98,6 +98,14 @@
     color: #1f2328 !important;
   }
 
+  /* Several light themes read on cream or grey. On paper that ground would be
+     left behind the rows of a table and in the gaps of a diagram, so the page
+     is white to everything that asks what it is set on. A print from a dark
+     theme has already been switched to a light one. */
+  html:not([data-arto-pdf]):not([data-theme^="dark"]) {
+    --bgColor-default: #ffffff;
+  }
+
   /* An exported PDF is read on a screen, so it keeps the reader's theme, on
      one page as long as the document (see `crates/arto/src/utils/pdf.rs`). The
      same colour is painted into the margins afterwards, which no page can
