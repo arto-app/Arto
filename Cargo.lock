@@ -309,10 +309,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "arto-engine"
+version = "0.0.0"
+dependencies = [
+ "arto-lsp",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "arto-extension"
 version = "0.0.0"
 dependencies = [
  "arto-driver",
+ "arto-engine",
  "arto-types",
  "indoc",
  "serde",
