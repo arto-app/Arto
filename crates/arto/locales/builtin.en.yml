@@ -12,7 +12,11 @@ builtin:
   download_model: Download model (548 MB)
   cancel_download: Cancel download
   remove_model: Delete downloaded model
-  model_license: Model details and PLaMo Community License
+  model_attribution: Built with PLaMo
+  model_terms: Using the model means accepting the PLaMo Community License. Commercial use, which includes use inside an organization, requires registering with Preferred Networks first, and neither your revenue or sales nor those of an affiliate may exceed 1 billion yen for the last fiscal year. Otherwise it needs a commercial license from Preferred Networks.
+  model_license: PLaMo Community License
+  model_registration: Register for commercial use
+  model_details: Model details
   not_downloaded: Download the model in Preferences → Lenses, then regenerate this lens.
   host_unavailable: The local translation engine is unavailable. Regenerate the lens to continue.
   failed: "Built-in inference failed: %{reason}"
