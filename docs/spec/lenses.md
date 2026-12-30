@@ -184,7 +184,7 @@ and the others stay available. An unknown `display` or `agent` makes
 
 **Built-in** runs a model on this computer, without an external program, model server or API key. The model can be one Arto manages, or a local GGUF chat model selected in Preferences. Model resources are shared across lenses and windows.
 
-The existing **Translate the page** preset uses PLaMo. It offers the required model's download and translation direction before adding the lens. Downloading is explicit and can be cancelled. Deleting the downloaded model leaves saved lens answers intact. Model details and its license are linked beside the download. Other presets and ordinary lenses can also choose Built-in.
+The existing **Translate the page** preset uses PLaMo. It offers the required model's download and translation direction before adding the lens. Downloading is explicit and can be cancelled. Deleting the downloaded model leaves saved lens answers intact. PLaMo is credited beside the download, with what its license asks of commercial use and links to the license, the registration and the model's details. Other presets and ordinary lenses can also choose Built-in.
 
 A Built-in chat lens names its model and instruction in the same way as other agent lenses:
 

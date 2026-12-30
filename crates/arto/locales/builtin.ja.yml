@@ -12,7 +12,11 @@ builtin:
   download_model: モデルをダウンロード（548 MB）
   cancel_download: ダウンロードを中止
   remove_model: ダウンロードしたモデルを削除
-  model_license: モデルの詳細と PLaMo Community License
+  model_attribution: Built with PLaMo
+  model_terms: モデルを使うと、PLaMo Community License に同意したことになります。組織内での利用を含む商業目的の利用には、Preferred Networks への事前登録が必要です。また、利用者とその関係会社のいずれも、直近事業年度の収入または売上が 10 億円を超えていないことが条件です。満たさない場合は、Preferred Networks の商業用ライセンスが必要です。
+  model_license: PLaMo Community License
+  model_registration: 商業目的で使うための登録
+  model_details: モデルの詳細
   not_downloaded: 設定 → Lens でローカルモデルをダウンロードしてから、この Lens を再生成してください。
   host_unavailable: 内蔵モデルを利用できません。Lens を再生成すると続行できます。
   failed: "内蔵モデルの実行に失敗しました: %{reason}"
