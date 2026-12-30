@@ -1,9 +1,15 @@
-# Driver extensions
+# Extensions
 
-An extension is a [driver](./drivers.md) for one service, released on GitHub
-by its author. Arto includes none: a service appears in Arto only after the
-reader has added its extension. For Slite, for example, that is
-`arto-app/arto-driver-slite`.
+An extension is a program released on GitHub by its author that Arto runs
+for the reader: a [driver](./drivers.md) for one service, or an
+[engine](./engines.md) that runs the models of the Built-in lenses. Arto
+includes none: a service appears in Arto only after the reader has added its
+driver, and a Built-in lens runs only once an engine is added. For Slite the
+driver is `arto-app/arto-driver-slite`; the engine Arto offers to add is
+`arto-app/arto-engine-llama`.
+
+A driver is offered as a kind of source once added. An engine is not a
+source; the Built-in lenses use it without being told which.
 
 ## Adding, updating and removing
 
@@ -59,12 +65,13 @@ it; Arto names the sources concerned before the reader accepts.
 
 ## Releasing an extension
 
-The latest release of the repository holds the driver's program for each
-system, as it is rather than in an archive, and `arto-extension.json`:
+The latest release of the repository holds the program for each system, as
+it is rather than in an archive, and `arto-extension.json`:
 
 ```json
 {
-  "manifestVersion": 1,
+  "manifestVersion": 2,
+  "kind": "driver",
   "id": "wiki",
   "name": "Team wiki",
   "version": "1.2.0",
@@ -86,13 +93,14 @@ system, as it is rather than in an archive, and `arto-extension.json`:
 
 | Key | What it holds |
 | --- | --- |
-| `manifestVersion` | The version of this format, `1` |
-| `id` | What a source's `driver` names it by: at most 64 lowercase letters, digits and `-`, not starting with `-`. It stays the same from release to release |
+| `manifestVersion` | The version of this format, `2`. A manifest of version `1`, which had no `kind`, is read as a driver's |
+| `kind` | What the program is: `driver` or `engine`. Left out, `driver` |
+| `id` | Names the extension: at most 64 lowercase letters, digits and `-`, not starting with `-`. A source's `driver` names a driver by it. It stays the same from release to release |
 | `name` | What the reader sees it called, in at most 100 characters |
 | `version` | The version of this release: letters, digits, `.`, `-` and `+`, at most 64 |
 | `description` | Optional. One line on what it is for, in at most 500 characters |
-| `protocolVersion` | The version of the [driver protocol](./drivers.md) it speaks, `1` |
-| `secret` | Optional. The secret the reader is asked for: the `setting` it is handed over as, made of letters, digits, `_` and `-`; its `label`; and optionally a `hint` on where to get it. Both texts are written by language code, with `en` required |
+| `protocolVersion` | The version of its kind's protocol it speaks: the [driver protocol](./drivers.md) or the [engine protocol](./engines.md), both `1` |
+| `secret` | Optional, and for a driver only. The secret the reader is asked for: the `setting` it is handed over as, made of letters, digits, `_` and `-`; its `label`; and optionally a `hint` on where to get it. Both texts are written by language code, with `en` required |
 | `executables` | The program for each system: its `asset`, a file of the same release named with letters, digits, `-`, `_` and `.`, and its SHA-256 in hexadecimal |
 
 The systems are `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`,

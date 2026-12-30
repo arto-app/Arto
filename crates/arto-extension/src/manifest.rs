@@ -3,26 +3,52 @@ use arto_types::is_extension_id;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// The version of the manifest's format this reads.
-const MANIFEST_VERSION: u32 = 1;
+/// The versions of the manifest's format this reads. Version 1 describes a
+/// driver and nothing else; version 2 says what kind of program it is.
+const MANIFEST_VERSIONS: [u32; 2] = [1, 2];
 
 /// What an extension says about itself: `arto-extension.json` in a release.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Manifest {
     pub manifest_version: u32,
-    /// What a mount's `driver` names it by.
+    /// What the program is to Arto. A manifest that does not say is a
+    /// driver's.
+    #[serde(default)]
+    pub kind: Kind,
+    /// What a mount's `driver` names a driver by.
     pub id: String,
     pub name: String,
     pub version: String,
     #[serde(default)]
     pub description: String,
-    /// The version of the driver protocol it speaks.
+    /// The version of its kind's protocol it speaks.
     pub protocol_version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secret: Option<Secret>,
     /// Its program for each target it was built for, by target triple.
     pub executables: BTreeMap<String, Executable>,
+}
+
+/// What an extension's program does for Arto.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// Brings the documents of a mounted source in (see `arto-driver`).
+    #[default]
+    Driver,
+    /// Runs the models of the Built-in lenses (see `arto-engine`).
+    Engine,
+}
+
+impl Kind {
+    /// The version of its protocol this Arto speaks.
+    fn protocol_version(self) -> u32 {
+        match self {
+            Self::Driver => arto_driver::PROTOCOL_VERSION,
+            Self::Engine => arto_engine::PROTOCOL_VERSION,
+        }
+    }
 }
 
 /// A secret the reader gives the extension, kept by Arto and handed over as
@@ -76,11 +102,17 @@ impl Manifest {
         let invalid = |error: serde_json::Error| Error::InvalidManifest(error.to_string());
         let json = json.as_ref();
         let versions: Versions = serde_json::from_slice(json).map_err(invalid)?;
-        if versions.manifest_version != MANIFEST_VERSION {
+        if !MANIFEST_VERSIONS.contains(&versions.manifest_version) {
             return Err(Error::Unsupported);
         }
         let manifest: Self = serde_json::from_slice(json).map_err(invalid)?;
-        if manifest.protocol_version != arto_driver::PROTOCOL_VERSION {
+        // Version 1 had no kind, and an Arto that reads only version 1 would
+        // take any program for a driver: a manifest that wants to be read as
+        // something else has to say so in a version those Artos refuse.
+        if manifest.manifest_version == 1 && manifest.kind != Kind::Driver {
+            return Err(Error::InvalidManifest("kind".to_string()));
+        }
+        if manifest.protocol_version != manifest.kind.protocol_version() {
             return Err(Error::Unsupported);
         }
         manifest.validate()?;
@@ -105,6 +137,7 @@ impl Manifest {
         require(is_text(&self.name, 100), "name")?;
         require(is_version(&self.version), "version")?;
         require(is_text(&self.description, 500), "description")?;
+        require(self.kind == Kind::Driver || self.secret.is_none(), "secret")?;
         if let Some(secret) = &self.secret {
             require(is_setting(&secret.setting), "secret.setting")?;
             require(is_localized(&secret.label), "secret.label")?;
@@ -230,12 +263,67 @@ mod tests {
     #[test]
     fn a_format_or_protocol_of_another_version_needs_another_arto() {
         assert_eq!(
-            parse(&json!({"manifestVersion": 2, "id": ["new"]})),
+            parse(&json!({"manifestVersion": 3, "id": ["new"]})),
             Err(Error::Unsupported)
         );
         assert_eq!(
             parse(&with("/protocolVersion", json!(2))),
             Err(Error::Unsupported)
+        );
+    }
+
+    fn engine() -> Value {
+        json!({
+            "manifestVersion": 2,
+            "kind": "engine",
+            "id": "llama",
+            "name": "llama.cpp engine",
+            "version": "0.1.0",
+            "protocolVersion": arto_engine::PROTOCOL_VERSION,
+            "executables": {
+                "aarch64-apple-darwin": {
+                    "asset": "arto-engine-llama-aarch64-apple-darwin",
+                    "sha256": "b".repeat(64)
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn a_manifest_says_what_kind_of_program_it_is_and_drivers_need_not() {
+        assert_eq!(parse(&slite()).unwrap().kind, Kind::Driver);
+        let mut driver = slite();
+        driver["manifestVersion"] = json!(2);
+        assert_eq!(parse(&driver).unwrap().kind, Kind::Driver);
+        driver["kind"] = json!("driver");
+        assert_eq!(parse(&driver).unwrap().kind, Kind::Driver);
+
+        let engine = parse(&engine()).unwrap();
+        assert_eq!(engine.kind, Kind::Engine);
+        assert_eq!(engine.id, "llama");
+    }
+
+    #[test]
+    fn an_engine_speaks_the_engine_protocol_and_keeps_no_secret() {
+        let mut other = engine();
+        other["protocolVersion"] = json!(arto_engine::PROTOCOL_VERSION + 1);
+        assert_eq!(parse(&other), Err(Error::Unsupported));
+
+        let mut secret = engine();
+        secret["secret"] = slite()["secret"].clone();
+        assert_eq!(
+            parse(&secret),
+            Err(Error::InvalidManifest("secret".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_kind_other_than_driver_cannot_hide_in_a_version_1_manifest() {
+        let mut engine = engine();
+        engine["manifestVersion"] = json!(1);
+        assert_eq!(
+            parse(&engine),
+            Err(Error::InvalidManifest("kind".to_string()))
         );
     }
 

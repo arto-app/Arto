@@ -1,6 +1,6 @@
 [package]
 name = "arto-extension"
-description = "Drivers a reader adds to Arto: finding one in the releases of its repository, checking it, and keeping it installed"
+description = "Extensions a reader adds to Arto, drivers and engines: finding one in the releases of its repository, checking it, and keeping it installed"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme.workspace = true
-keywords = ["arto", "driver", "extension"]
+keywords = ["arto", "driver", "engine", "extension"]
 categories = ["network-programming"]
 # Part of the app, not a library others build on: only the renderer,
 # released from arto-app/arto-markdown, is published.
@@ -16,6 +16,7 @@ publish = false
 
 [dependencies]
 arto-driver.workspace = true
+arto-engine.workspace = true
 arto-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
