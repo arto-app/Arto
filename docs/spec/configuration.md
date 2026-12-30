@@ -40,6 +40,7 @@ saved again in a shape it can read.
 | `sidebar` | The panel and the margin trace — [Panel](#panel) |
 | `windowPosition`, `windowSize`, `zoom` | Where a window opens, how large, at what zoom — [Windows](#windows) |
 | `lenses` | What a document can be looked at through — [Lenses](./lenses.md) |
+| `builtin` | Where the Built-in lenses run their models — [Built-in lenses](#built-in-lenses) |
 | `mounts` | Sources of documents other than the disk — [Mounts](#mounts) |
 
 ## Startup and new windows
@@ -281,6 +282,15 @@ percentage of the screen:
 
 Each of the three also takes `onStartup` and `onNewWindow`; see
 [Startup and new windows](#startup-and-new-windows).
+
+## Built-in lenses
+
+`builtin` sets how the [Built-in lenses](./lenses.md#built-in-models) run
+their models in the [engine](./engines.md) extension.
+
+| Key | What it sets | Default |
+| --- | --- | --- |
+| `device` | `auto` lets the engine use the GPU it finds and moves to the processor when the GPU fails; `cpu` keeps the models on the processor from the start | `auto` |
 
 ## Mounts
 
