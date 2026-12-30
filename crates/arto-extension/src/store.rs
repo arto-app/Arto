@@ -1,6 +1,7 @@
 use crate::{Error, Manifest, Offer, Releases, Repository, Transport};
 use arto_types::is_extension_id;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
@@ -17,6 +18,9 @@ pub struct Installed {
     pub repository: Repository,
     pub manifest: Manifest,
     pub executable: PathBuf,
+    /// What Arto learned of it after installing it, kept by [`Store::annotate`]
+    /// until another version takes its place. `Null` until then.
+    pub notes: Value,
 }
 
 impl Installed {
@@ -30,6 +34,8 @@ impl Installed {
 struct Record<M> {
     repository: Repository,
     manifest: M,
+    #[serde(default)]
+    notes: Value,
 }
 
 /// The extensions kept on this machine, each in a folder named after its id.
@@ -79,6 +85,7 @@ impl Store {
             repository: record.repository,
             manifest,
             executable,
+            notes: record.notes,
         })
     }
 
@@ -117,20 +124,19 @@ impl Store {
                     .persist(&executable)
                     .map_err(|error| storage(error.error))?;
             }
-            let record = serde_json::to_vec_pretty(&Record {
-                repository: offer.repository.clone(),
-                manifest: offer.manifest.clone(),
-            })
-            .map_err(|error| Error::Storage(error.to_string()))?;
-            let mut file = NamedTempFile::new_in(&folder).map_err(storage)?;
-            file.write_all(&record).map_err(storage)?;
-            file.as_file().sync_all().map_err(storage)?;
-            file.persist(folder.join(RECORD))
-                .map_err(|error| storage(error.error))?;
+            write_record(
+                &folder,
+                &Record {
+                    repository: offer.repository.clone(),
+                    manifest: offer.manifest.clone(),
+                    notes: Value::Null,
+                },
+            )?;
             Ok(Installed {
                 repository: offer.repository.clone(),
                 manifest: offer.manifest.clone(),
                 executable,
+                notes: Value::Null,
             })
         })();
         if installed.is_err() {
@@ -138,6 +144,28 @@ impl Store {
             let _ = fs::remove_dir(&folder);
         }
         installed
+    }
+
+    /// Keep `notes` with the installed `id`, in place of what was kept before,
+    /// for [`Installed::notes`] to hand back. An update forgets them, since
+    /// they were learned of the version it replaced.
+    pub fn annotate(&self, id: impl AsRef<str>, notes: Value) -> Result<(), Error> {
+        let _changing = self.change();
+        let id = id.as_ref();
+        let installed = self
+            .get(id)
+            .ok_or_else(|| Error::Storage(format!("{id:?} is not installed")))?;
+        let folder = self
+            .folder(id)
+            .ok_or_else(|| Error::InvalidManifest("id".to_string()))?;
+        write_record(
+            &folder,
+            &Record {
+                repository: installed.repository,
+                manifest: installed.manifest,
+                notes,
+            },
+        )
     }
 
     /// Take `id` out of use. Its program stays until [`Store::sweep`].
@@ -185,6 +213,18 @@ impl Store {
     fn change(&self) -> MutexGuard<'_, ()> {
         self.changing.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Put `record` in place as the one in use, whole or not at all.
+fn write_record(folder: &Path, record: &Record<Manifest>) -> Result<(), Error> {
+    let record =
+        serde_json::to_vec_pretty(record).map_err(|error| Error::Storage(error.to_string()))?;
+    let mut file = NamedTempFile::new_in(folder).map_err(storage)?;
+    file.write_all(&record).map_err(storage)?;
+    file.as_file().sync_all().map_err(storage)?;
+    file.persist(folder.join(RECORD))
+        .map_err(|error| storage(error.error))?;
+    Ok(())
 }
 
 fn storage(error: std::io::Error) -> Error {
@@ -401,6 +441,25 @@ mod tests {
         store.sweep("wiki");
         assert_eq!(files_in(dir.path()), 0);
         assert_eq!(store.remove("wiki"), Ok(()));
+    }
+
+    #[test]
+    fn what_arto_learned_of_an_extension_is_kept_until_another_version_comes() {
+        let dir = TempDir::new().unwrap();
+        let store = Store::new(dir.path());
+        let mut host = FakeHost::releasing("v1", &manifest("0.1.0", b"one"), b"one");
+        let installed = install(&store, &host).unwrap();
+        assert_eq!(installed.notes, Value::Null);
+
+        let notes = serde_json::json!({"backend": "metal"});
+        store.annotate("wiki", notes.clone()).unwrap();
+        assert_eq!(Store::new(dir.path()).get("wiki").unwrap().notes, notes);
+        assert!(store.annotate("other", notes.clone()).is_err());
+
+        host.release("v2", &manifest("0.2.0", b"two"), b"two");
+        let updated = install(&store, &host).unwrap();
+        assert_eq!(updated.notes, Value::Null);
+        assert_eq!(store.get("wiki").unwrap().notes, Value::Null);
     }
 
     #[test]

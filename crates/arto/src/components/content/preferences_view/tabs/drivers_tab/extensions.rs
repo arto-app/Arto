@@ -1,7 +1,7 @@
 use crate::config::{Config, Mount};
 use crate::extensions::{self, reader_message};
 use crate::utils::file_operations::open_in_browser;
-use arto_extension::{Installed, Offer};
+use arto_extension::{Installed, Kind, Offer};
 use dioxus::prelude::*;
 use rust_i18n::t;
 
@@ -63,7 +63,13 @@ fn ExtensionCard(
         div { class: "lens-card extension-card",
             div { class: "extension-summary",
                 span { class: "lens-card-label", "{manifest.name}" }
-                span { class: "lens-card-meta", "{manifest.version} · {repository}" }
+                span { class: "lens-card-meta",
+                    {match manifest.kind {
+                        Kind::Driver => t!("extensions.kind.driver"),
+                        Kind::Engine => t!("extensions.kind.engine"),
+                    }.to_string()}
+                    " · {manifest.version} · {repository}"
+                }
             }
             if !manifest.description.is_empty() {
                 p { class: "lens-field-hint", "{manifest.description}" }
