@@ -8,11 +8,13 @@ use dioxus::prelude::*;
 use rust_i18n::t;
 
 mod builtin_fields;
+mod engine_section;
 mod fields;
 mod lens_card;
 mod recipe_picker;
 mod translation_fields;
 
+use engine_section::EngineSection;
 use lens_card::LensCard;
 use recipe_picker::RecipePicker;
 
@@ -26,6 +28,10 @@ use recipe_picker::RecipePicker;
 pub fn LensesTab(config: Signal<Config>) -> Element {
     let lenses = config.read().lenses.clone();
     let problems = lens_problems(&lenses);
+    let installed = use_signal(|| crate::extensions::store().installed());
+    let uses_builtin = lenses
+        .iter()
+        .any(|lens| lens.agent == Some(LensAgent::Builtin) || lens.translation.is_some());
     let mut open = use_signal(|| None::<usize>);
     let mut dragging = use_signal(|| None::<DragRow<()>>);
     let mut drop_target = use_signal(|| None::<DragRow<()>>);
@@ -88,6 +94,9 @@ pub fn LensesTab(config: Signal<Config>) -> Element {
                 }
             }
 
+            if uses_builtin {
+                EngineSection { config, installed }
+            }
 
             h3 { class: "preference-section-title", {t!("preferences.lenses.recipes.title").to_string()} }
             p {

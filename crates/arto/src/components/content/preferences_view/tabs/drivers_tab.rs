@@ -3,7 +3,7 @@ use arto_extension::{Installed, Kind, Secret};
 use dioxus::prelude::*;
 use rust_i18n::t;
 
-mod extensions;
+pub(crate) mod extensions;
 
 use extensions::{Extensions, Finder};
 
