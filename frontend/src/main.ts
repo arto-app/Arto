@@ -36,3 +36,7 @@ export {
   getImageDimensions,
   copyImageToClipboard,
 } from "./image-window-controller";
+
+// Exported rather than put on `window.Arto`, which only the main window's
+// `init` sets up: every window has the reader's stylesheet to reload.
+export { reloadUserStylesheet } from "./user-stylesheet";

@@ -23,6 +23,15 @@ preferences:
       dark:
         label: "Dark Theme"
         description: "Which theme to paint in dark mode. A light theme is a valid choice here."
+    custom_css:
+      title: "Custom Stylesheet"
+      description: "custom.css in the configuration folder is applied after Arto's own styles, in every window and when printing. Saving it applies it at once."
+      edit: "Edit"
+      show_in_folder: "Show in Folder"
+      status_missing: "Not created yet"
+      status_active: "In use"
+      remote_warning: "A url() or @import in this file that names a remote address makes Arto connect to that server."
+      create_failed: "Could not create the stylesheet: %{error}"
   window_title: "Preferences"
   sections_label: "Preferences sections"
   tabs:

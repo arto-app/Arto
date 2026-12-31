@@ -32,10 +32,12 @@
 mod frontend;
 pub mod images;
 
+use crate::config::Config as Preferences;
 use dioxus::desktop::wry::http::{Request, Response};
 use dioxus::desktop::wry::{RequestAsyncResponder, WebViewId};
 use dioxus::desktop::Config;
 use std::borrow::Cow;
+use std::io::Read;
 
 /// The scheme the app answers on.
 ///
@@ -49,16 +51,23 @@ const ORIGIN: &str = "http://artoasset.localhost";
 #[cfg(not(windows))]
 const ORIGIN: &str = "artoasset://localhost";
 
-/// Answer requests for the frontend, and for the images a document
-/// references, on this configuration's windows.
+/// The path the reader's own stylesheet is asked for on. The one thing
+/// served out of the configuration directory.
+const CUSTOM_CSS_PATH: &str = "/custom.css";
+
+/// The size past which the reader's stylesheet is not applied.
+const MAX_STYLESHEET_BYTES: u64 = 1024 * 1024;
+
+/// Answer requests for the frontend, for the images a document references
+/// and for the reader's own stylesheet, on this configuration's windows.
 ///
 /// Registered on the `Config` rather than through `use_asset_handler`, which
 /// only exists after the first render — far too late for the stylesheet the
 /// custom head asks for while the page is still parsing.
 ///
-/// The asynchronous form, because one of the two things served is a file of
+/// The asynchronous form, because some of what is served are files of
 /// unknown size: an image is read on a thread of its own rather than on the
-/// one the window is drawn on.
+/// one the window is drawn on, and so is the reader's stylesheet.
 pub fn with_asset_protocol(config: Config) -> Config {
     config.with_asynchronous_custom_protocol(
         PROTOCOL,
@@ -84,6 +93,12 @@ pub fn with_asset_protocol(config: Config) -> Config {
                 return;
             }
 
+            if path == CUSTOM_CSS_PATH {
+                std::thread::spawn(move || {
+                    responder.respond(respond_with_stylesheet(&Preferences::custom_css_path()));
+                });
+                return;
+            }
             responder.respond(respond(&path));
         },
     )
@@ -130,6 +145,30 @@ async fn respond_with_image(id: &str) -> Response<Cow<'static, [u8]>> {
         .header("Access-Control-Allow-Origin", "*")
         // The id changes when the file does, so what it names cannot.
         .header("Cache-Control", "public, max-age=31536000, immutable")
+        .body(Cow::Owned(bytes))
+        .expect("a response with a body and valid headers")
+}
+
+/// Answer with the reader's stylesheet at `path`, empty when there is none
+/// to apply.
+///
+/// A response of its own rather than text written into the page, so that an
+/// `@import` in it works. Never a 404: most readers have no such file, and
+/// each window would report one.
+fn respond_with_stylesheet(path: &std::path::Path) -> Response<Cow<'static, [u8]>> {
+    let bytes = read_bounded(path, MAX_STYLESHEET_BYTES).unwrap_or_else(|error| {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!(?path, %error, "The custom stylesheet is not applied");
+        }
+        Vec::new()
+    });
+
+    Response::builder()
+        .status(200)
+        .header("Content-Type", "text/css; charset=utf-8")
+        .header("Access-Control-Allow-Origin", "*")
+        // Saving the file has to reach the windows already open.
+        .header("Cache-Control", "no-store")
         .body(Cow::Owned(bytes))
         .expect("a response with a body and valid headers")
 }
@@ -181,17 +220,21 @@ pub fn image_base_url() -> String {
 }
 
 /// The `<head>` markup every window starts with, for
-/// `Config::with_custom_head`: the main stylesheet, and the frontend's words
-/// for the interface locale.
+/// `Config::with_custom_head`: the main stylesheet, the reader's own after
+/// it, and the frontend's words for the interface locale.
 ///
 /// Kept as static head markup on purpose. `document::Stylesheet {}` would be
 /// the idiomatic rsx form, but it is inserted by the runtime after the first
 /// render, so the window would paint unstyled for a moment on every open.
 /// Head markup is parsed with the page and applies before anything shows.
 pub fn main_head() -> String {
+    // Linked whether or not the file exists, so that creating it has a link
+    // to reload; named with its revision, so that a window can tell a change
+    // it missed while opening from the one it was written with.
     format!(
-        r#"<link rel="stylesheet" href="{}">{}"#,
+        r#"<link rel="stylesheet" href="{}"><link id="arto-custom-css" rel="stylesheet" href="{ORIGIN}{CUSTOM_CSS_PATH}?r={}">{}"#,
         url(frontend::MAIN_STYLE),
+        crate::config::user_stylesheet_revision(),
         crate::i18n::frontend_catalog(),
     )
 }
@@ -252,6 +295,21 @@ fn data_url(mime: &str, bytes: &[u8]) -> String {
     )
 }
 
+/// The whole of the file at `path`, unless it is longer than `max_size`.
+fn read_bounded(path: &std::path::Path, max_size: u64) -> std::io::Result<Vec<u8>> {
+    let file = std::fs::File::open(path)?;
+
+    let mut bytes = Vec::new();
+    file.take(max_size + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_size {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::FileTooLarge,
+            format!("over the {max_size} byte limit"),
+        ));
+    }
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,6 +352,92 @@ mod tests {
         assert_eq!(response.status(), 200);
         assert_eq!(response.headers()["Content-Type"], "image/png");
         assert_eq!(response.body().as_ref(), [0x89, 0x50, 0x4E, 0x47]);
+    }
+
+    #[test]
+    fn the_reader_stylesheet_is_linked_after_the_app_stylesheet() {
+        let head = main_head();
+        let app = head.find("main.css").unwrap();
+        let reader = head.find(&format!(r#"href="{ORIGIN}/custom.css"#)).unwrap();
+        assert!(app < reader, "{head}");
+        assert!(head.contains(r#"id="arto-custom-css""#), "{head}");
+    }
+
+    #[test]
+    fn the_reader_stylesheet_link_names_the_current_revision() {
+        let revision = crate::config::user_stylesheet_revision();
+        let head = main_head();
+        assert!(
+            head.contains(&format!(r#"href="{ORIGIN}/custom.css?r={revision}""#)),
+            "{head}"
+        );
+    }
+
+    #[test]
+    fn the_reader_stylesheet_is_served_as_it_was_written() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("custom.css");
+        std::fs::write(
+            &path,
+            "/* 見出し */\n@import \"https://example.com/a.css\";\n",
+        )
+        .unwrap();
+
+        let response = respond_with_stylesheet(&path);
+
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            response.headers()["Content-Type"],
+            "text/css; charset=utf-8"
+        );
+        assert_eq!(response.headers()["Access-Control-Allow-Origin"], "*");
+        assert_eq!(
+            response.body().as_ref(),
+            std::fs::read(&path).unwrap().as_slice()
+        );
+    }
+
+    #[test]
+    fn the_reader_stylesheet_is_never_cached() {
+        let dir = tempfile::TempDir::new().unwrap();
+
+        let response = respond_with_stylesheet(&dir.path().join("custom.css"));
+
+        assert_eq!(response.headers()["Cache-Control"], "no-store");
+    }
+
+    #[test]
+    fn a_missing_stylesheet_is_served_empty() {
+        let dir = tempfile::TempDir::new().unwrap();
+
+        let response = respond_with_stylesheet(&dir.path().join("custom.css"));
+
+        assert_eq!(response.status(), 200);
+        assert!(response.body().is_empty());
+    }
+
+    #[test]
+    fn an_unreadable_stylesheet_is_served_empty() {
+        let dir = tempfile::TempDir::new().unwrap();
+
+        // A directory where the file should be exists but cannot be read.
+        let response = respond_with_stylesheet(dir.path());
+
+        assert_eq!(response.status(), 200);
+        assert!(response.body().is_empty());
+    }
+
+    #[test]
+    fn an_oversized_stylesheet_is_served_empty() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("custom.css");
+        let limit = usize::try_from(MAX_STYLESHEET_BYTES).unwrap();
+
+        std::fs::write(&path, vec![b' '; limit]).unwrap();
+        assert_eq!(respond_with_stylesheet(&path).body().len(), limit);
+
+        std::fs::write(&path, vec![b' '; limit + 1]).unwrap();
+        assert!(respond_with_stylesheet(&path).body().is_empty());
     }
 
     #[test]

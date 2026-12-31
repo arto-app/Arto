@@ -224,6 +224,46 @@ is as wide as the measure, whatever the window's width. Zoom is separate: it
 enlarges the whole page, images included, where `fontSize` sets only the text.
 `arto page` and the Quick Look preview set the text the same way.
 
+## Custom stylesheet
+
+A `custom.css` next to `config.json` is your own stylesheet. Arto applies it
+after its own in every window — documents, Preferences, and the diagram,
+formula and image viewers — and when a document is printed. No setting turns
+it on: the file being there does. Saving it applies it to the windows already
+open, and removing or renaming it brings back Arto's own look. When it is a
+symlink it is followed where it leads, and the link may be replaced or
+repointed while Arto runs; an edit to the file it then points to is seen
+after a restart.
+
+The Appearance pane of the Preferences window shows where the file is and
+whether there is one. Editing it from there first makes one when there is
+none, holding examples that are all commented out, and never writes over one
+that is there.
+
+Arto does not check the file: what the WebView cannot read is skipped. A file
+over 1 MiB, or one that cannot be read, is not applied. Pages written by
+`arto page` and the Quick Look preview do not use it.
+
+A `url()` or `@import` that names a remote address is allowed, and makes Arto
+connect to that server. A window shows nothing until the stylesheet has loaded,
+its `@import`s included, so a server slow to answer holds up every window that
+opens. A relative address does not lead to a file beside the stylesheet; write
+an absolute one, or a `data:` URL.
+
+A stylesheet can rely on these:
+
+- `html[data-theme]`, which names the theme in use (see [Theme](#theme))
+- `.markdown-viewer`, the reading area
+- `.markdown-body`, the document
+- GitHub Primer's colour properties, such as `--bgColor-default`,
+  `--fgColor-default` and `--fgColor-accent`. GitHub's themes define every
+  one of them; an editor theme defines only the ones Arto itself reads,
+  those three among them
+
+Anything else, other class names included, may change in any release. The
+face, size, line height and width set in [Typography](#typography) win over
+rules on `.markdown-body`.
+
 ## Reading
 
 | Key | What it sets | Default |

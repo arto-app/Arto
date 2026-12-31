@@ -23,6 +23,15 @@ preferences:
       dark:
         label: "ダークテーマ"
         description: "ダークモードで使うテーマです。ライト系のテーマも選べます。"
+    custom_css:
+      title: "カスタムスタイルシート"
+      description: "設定フォルダの custom.css を、Arto 自身のスタイルの後に、すべてのウインドウと印刷に適用します。保存するとすぐに反映されます。"
+      edit: "編集"
+      show_in_folder: "フォルダで表示"
+      status_missing: "まだ作成されていません"
+      status_active: "使用中"
+      remote_warning: "このファイルの url() や @import にリモートのアドレスを書くと、Arto はそのサーバーに接続します。"
+      create_failed: "スタイルシートを作成できませんでした: %{error}"
   window_title: "設定"
   sections_label: "設定の項目"
   tabs:

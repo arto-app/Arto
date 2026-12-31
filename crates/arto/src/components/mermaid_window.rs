@@ -28,6 +28,7 @@ pub fn MermaidWindow(props: MermaidWindowProps) -> Element {
     use_window_close_handler();
     use_zoom_sync(zoom_level);
     use_theme_dispatch(current_theme);
+    crate::hooks::use_user_stylesheet();
 
     use_effect(move || {
         spawn_viewer_init(
