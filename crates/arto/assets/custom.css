@@ -18,11 +18,16 @@
 /*
  * What you can rely on:
  *
- *   html[data-theme]   the theme in use: "light", "dark", "dark_dimmed", ...
+ *   html[data-theme]   the theme in use: "light", "dark", "dark_dimmed",
+ *                      "dark_nord", ...; every light theme's name starts
+ *                      with "light", every dark theme's with "dark"
  *   .markdown-viewer   the reading area
  *   .markdown-body     the document
  *   colour variables   GitHub Primer's, such as --bgColor-default,
- *                      --fgColor-default and --fgColor-accent
+ *                      --fgColor-default and --fgColor-accent. GitHub's
+ *                      themes define every one of them; an editor theme
+ *                      only the ones Arto itself reads, those three
+ *                      among them
  *
  * Anything else, other class names included, may change in any release.
  *

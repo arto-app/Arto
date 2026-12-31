@@ -249,11 +249,13 @@ an absolute one, or a `data:` URL.
 
 A stylesheet can rely on these:
 
-- `html[data-theme]`, which names the GitHub theme in use (see [Theme](#theme))
+- `html[data-theme]`, which names the theme in use (see [Theme](#theme))
 - `.markdown-viewer`, the reading area
 - `.markdown-body`, the document
 - GitHub Primer's colour properties, such as `--bgColor-default`,
-  `--fgColor-default` and `--fgColor-accent`
+  `--fgColor-default` and `--fgColor-accent`. GitHub's themes define every
+  one of them; an editor theme defines only the ones Arto itself reads,
+  those three among them
 
 Anything else, other class names included, may change in any release. The
 face, size, line height and width set in [Typography](#typography) win over
