@@ -22,14 +22,8 @@ app:
     yesterday: "昨日"
     this_week: "今週"
     last_week: "先週"
-    weekday:
-      mon: "月"
-      tue: "火"
-      wed: "水"
-      thu: "木"
-      fri: "金"
-      sat: "土"
-      sun: "日"
+    yesterday_at: "昨日 %{time}"
+    days_ago: "%{count}日前"
   save_image:
     filter: "%{format} 画像"
     filter_any: "画像"

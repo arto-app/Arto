@@ -144,33 +144,31 @@ pub fn group(visits: &[Visit], now: DateTime<Local>) -> Vec<(Bucket, Vec<&Visit>
     groups
 }
 
-/// When a document was last read, said in whatever unit still adds something.
+/// When a document was last read, in the unit a reader places fastest.
 ///
-/// The heading above a row already says the day, so repeating it there is a
-/// column of the same date over and over: within a day or two the hour is what
-/// distinguishes one row from the next, within the week the weekday does, and
-/// only past that is the date itself worth the space.
+/// Today the hour is the whole answer. Yesterday is the hour with the day
+/// named, since a bare hour reads as today. Up to a week back the distance in
+/// days is quicker to place than a date, which first has to be worked out
+/// against the calendar; past that the date is what a reader remembers. The
+/// same words are used wherever a visit is listed, so a label learnt in one
+/// place reads the same in every other.
+///
+/// Days are calendar days, so a quarter of an hour ago can already be
+/// yesterday. A time in the future, left by a clock that went backwards,
+/// counts as today, as [`bucket_for`] has it.
 pub fn short_when(at: DateTime<Local>, now: DateTime<Local>) -> String {
-    let days = (now.date_naive() - at.date_naive()).num_days();
-    match days {
-        0 | 1 => at.format("%H:%M").to_string(),
-        2..=6 => weekday_name(at.weekday()),
-        _ => at.format("%-m/%-d").to_string(),
-    }
+    short_when_in(at, now, &rust_i18n::locale())
 }
 
-// chrono's `%a` is English whatever the interface locale is.
-fn weekday_name(weekday: Weekday) -> String {
-    match weekday {
-        Weekday::Mon => t!("app.history.weekday.mon"),
-        Weekday::Tue => t!("app.history.weekday.tue"),
-        Weekday::Wed => t!("app.history.weekday.wed"),
-        Weekday::Thu => t!("app.history.weekday.thu"),
-        Weekday::Fri => t!("app.history.weekday.fri"),
-        Weekday::Sat => t!("app.history.weekday.sat"),
-        Weekday::Sun => t!("app.history.weekday.sun"),
+fn short_when_in(at: DateTime<Local>, now: DateTime<Local>, locale: &str) -> String {
+    let days = (now.date_naive() - at.date_naive()).num_days();
+    let time = at.format("%H:%M");
+    match days {
+        ..=0 => time.to_string(),
+        1 => t!("app.history.yesterday_at", locale = locale, time = time).into_owned(),
+        2..=6 => t!("app.history.days_ago", locale = locale, count = days).into_owned(),
+        _ => at.format("%-m/%-d").to_string(),
     }
-    .into_owned()
 }
 
 /// When `location` was last read, if it ever was.
@@ -390,23 +388,71 @@ mod tests {
         Location::from(PathBuf::from(path))
     }
 
-    #[test]
-    fn the_unit_is_whatever_the_heading_has_not_said() {
-        let now = Local.with_ymd_and_hms(2026, 9, 9, 12, 0, 0).unwrap();
-        let at = |month, day, hour, minute| {
-            Local
-                .with_ymd_and_hms(2026, month, day, hour, minute, 0)
-                .unwrap()
-        };
+    fn on(month: u32, day: u32, hour: u32, minute: u32) -> DateTime<Local> {
+        Local
+            .with_ymd_and_hms(2026, month, day, hour, minute, 0)
+            .unwrap()
+    }
 
-        // Today and yesterday are named above the row, so the hour is what is
-        // left to say.
-        assert_eq!(short_when(at(9, 9, 9, 31), now), "09:31");
-        assert_eq!(short_when(at(9, 8, 19, 44), now), "19:44");
-        // Inside the week the day is the distinction.
-        assert_eq!(short_when(at(9, 5, 17, 31), now), "Sat");
-        // Past that, the date.
-        assert_eq!(short_when(at(8, 30, 19, 44), now), "8/30");
+    #[test]
+    fn today_is_the_hour_alone() {
+        let now = on(9, 9, 12, 0);
+        assert_eq!(short_when_in(on(9, 9, 9, 31), now, "en"), "09:31");
+        assert_eq!(short_when_in(on(9, 9, 0, 0), now, "en"), "00:00");
+    }
+
+    #[test]
+    fn yesterday_is_named_with_its_hour() {
+        let now = on(9, 9, 12, 0);
+        assert_eq!(
+            short_when_in(on(9, 8, 19, 44), now, "en"),
+            "Yesterday 19:44"
+        );
+        // The day turns at midnight, not twenty-four hours back: a quarter of
+        // an hour ago can already be yesterday.
+        let just_past_midnight = on(9, 9, 0, 10);
+        assert_eq!(
+            short_when_in(on(9, 8, 23, 55), just_past_midnight, "en"),
+            "Yesterday 23:55"
+        );
+    }
+
+    #[test]
+    fn the_rest_of_the_week_is_counted_in_days() {
+        let now = on(9, 9, 12, 0);
+        assert_eq!(short_when_in(on(9, 7, 19, 44), now, "en"), "2 days ago");
+        assert_eq!(short_when_in(on(9, 3, 19, 44), now, "en"), "6 days ago");
+        // Calendar days, whatever the hour: late on the day before yesterday is
+        // still two days ago at breakfast.
+        assert_eq!(
+            short_when_in(on(9, 7, 23, 59), on(9, 9, 6, 0), "en"),
+            "2 days ago"
+        );
+    }
+
+    #[test]
+    fn a_week_back_and_further_is_the_date() {
+        let now = on(9, 9, 12, 0);
+        assert_eq!(short_when_in(on(9, 2, 19, 44), now, "en"), "9/2");
+        assert_eq!(short_when_in(on(1, 15, 19, 44), now, "en"), "1/15");
+    }
+
+    #[test]
+    fn a_time_in_the_future_counts_as_today() {
+        // A clock that went backwards must not turn the last read into a date.
+        let now = on(9, 9, 12, 0);
+        assert_eq!(short_when_in(on(9, 9, 15, 0), now, "en"), "15:00");
+        assert_eq!(short_when_in(on(9, 10, 9, 0), now, "en"), "09:00");
+    }
+
+    #[test]
+    fn the_words_follow_the_locale() {
+        let now = on(9, 9, 12, 0);
+        assert_eq!(short_when_in(on(9, 8, 19, 44), now, "ja"), "昨日 19:44");
+        assert_eq!(short_when_in(on(9, 7, 19, 44), now, "ja"), "2日前");
+        // The hour and the date carry no words, so they are the same everywhere.
+        assert_eq!(short_when_in(on(9, 9, 9, 31), now, "ja"), "09:31");
+        assert_eq!(short_when_in(on(9, 2, 19, 44), now, "ja"), "9/2");
     }
 
     fn at(y: i32, m: u32, d: u32) -> DateTime<Local> {
