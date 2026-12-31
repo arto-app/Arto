@@ -16,12 +16,6 @@ pub(crate) fn store() -> &'static Store {
     &STORE
 }
 
-/// Where to get the extension that takes the place of a driver Arto used to
-/// include, for a configuration written while it did.
-pub(crate) fn successor(driver: &str) -> Option<&'static str> {
-    (driver == "slite").then_some("arto-app/arto-driver-slite")
-}
-
 static CHANGED: LazyLock<broadcast::Sender<()>> = LazyLock::new(|| broadcast::channel(16).0);
 
 /// Told whenever an extension was added or removed, for whatever is drawn

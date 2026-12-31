@@ -5,7 +5,7 @@ use rust_i18n::t;
 
 pub(crate) mod extensions;
 
-use extensions::{Extensions, Finder};
+use extensions::Extensions;
 
 const CUSTOM: &str = "";
 
@@ -209,11 +209,7 @@ fn DriverCard(
                     p { class: "lens-field-hint lens-field-error",
                         {t!("preferences.drivers.missing", id = driver).to_string()}
                     }
-                    if let Some(repository) = crate::extensions::successor(&driver) {
-                        Finder { config, installed, repository: repository.to_string() }
-                    } else {
-                        p { class: "lens-field-hint", {t!("preferences.drivers.missing_hint").to_string()} }
-                    }
+                    p { class: "lens-field-hint", {t!("preferences.drivers.missing_hint").to_string()} }
                 }
             }
             if let Some(error) = removing_error() {
@@ -560,24 +556,25 @@ mod tests {
     }
 
     #[test]
-    fn a_source_left_from_the_included_slite_driver_is_led_to_its_extension() {
-        let html = render(|| {
-            let config = use_signal(|| mounted_on("slite"));
-            let installed = use_signal(Vec::new);
-            rsx! { DriversPane { config, installed } }
-        });
-        assert!(
-            html.contains("Add from arto-app/arto-driver-slite"),
-            "{html}"
-        );
-
-        let html = render(|| {
-            let config = use_signal(|| mounted_on("wiki"));
-            let installed = use_signal(Vec::new);
-            rsx! { DriversPane { config, installed } }
-        });
-        assert!(html.contains("is not installed"), "{html}");
-        assert!(!html.contains("arto-app/arto-driver-slite"), "{html}");
+    fn a_source_whose_extension_is_missing_says_so_and_where_to_add_it_whichever_it_is() {
+        for driver in ["wiki", "slite"] {
+            let mut dom = VirtualDom::new_with_props(
+                |driver: &'static str| {
+                    let config = use_signal(|| mounted_on(driver));
+                    let installed = use_signal(Vec::new);
+                    rsx! { DriversPane { config, installed } }
+                },
+                driver,
+            );
+            dom.rebuild_in_place();
+            let html = dioxus_ssr::render(&dom);
+            assert!(html.contains("is not installed"), "{html}");
+            assert!(
+                html.contains("Enter its repository under Extensions below"),
+                "{html}"
+            );
+            assert!(!html.contains("Add from"), "{html}");
+        }
     }
 
     #[test]
