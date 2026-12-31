@@ -8,6 +8,7 @@ use crate::utils::file_operations;
 use dioxus::prelude::*;
 use rust_i18n::t;
 use std::path::PathBuf;
+use tokio::sync::broadcast::error::RecvError;
 
 /// The language of Arto's own words, and which colour themes the
 /// window paints.
@@ -122,7 +123,7 @@ fn CustomStylesheet(path: PathBuf) -> Element {
     // Made, renamed or removed by another program while the pane is open.
     use_future(move || async move {
         let mut changes = USER_STYLESHEET_CHANGED_BROADCAST.subscribe();
-        while changes.recv().await.is_ok() {
+        while let Ok(()) | Err(RecvError::Lagged(_)) = changes.recv().await {
             exists.set(location.read().is_file());
         }
     });

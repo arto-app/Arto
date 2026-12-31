@@ -1,6 +1,7 @@
 //! Keeping a window's copy of the reader's stylesheet current.
 
 use dioxus::prelude::*;
+use tokio::sync::broadcast;
 
 use crate::assets::main_script_url;
 use crate::config::USER_STYLESHEET_CHANGED_BROADCAST;
@@ -10,7 +11,7 @@ use crate::config::USER_STYLESHEET_CHANGED_BROADCAST;
 pub fn use_user_stylesheet() {
     use_future(|| async {
         let mut changes = USER_STYLESHEET_CHANGED_BROADCAST.subscribe();
-        while changes.recv().await.is_ok() {
+        while let Ok(()) | Err(broadcast::error::RecvError::Lagged(_)) = changes.recv().await {
             let _ = document::eval(&reload_script(&main_script_url()));
         }
     });
