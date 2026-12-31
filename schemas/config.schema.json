@@ -150,6 +150,13 @@
       },
       "default": []
     },
+    "builtin": {
+      "description": "How the Built-in lenses run their models.",
+      "$ref": "#/$defs/BuiltinConfig",
+      "default": {
+        "device": "auto"
+      }
+    },
     "mounts": {
       "description": "Sources of documents other than the disk, each read through a\ndriver of its own and shown in the panel below the folders.",
       "type": "array",
@@ -336,12 +343,12 @@
           "$ref": "#/$defs/Theme"
         },
         "lightTheme": {
-          "description": "Which of GitHub's themes to paint in light mode",
+          "description": "Which theme to paint in light mode",
           "$ref": "#/$defs/ColorTheme",
           "default": "light"
         },
         "darkTheme": {
-          "description": "Which of GitHub's themes to paint in dark mode",
+          "description": "Which theme to paint in dark mode",
           "$ref": "#/$defs/ColorTheme",
           "default": "dark"
         },
@@ -371,7 +378,7 @@
       ]
     },
     "ColorTheme": {
-      "description": "One of GitHub's colour themes.\n\nThe names are GitHub's own, and each has a matching block of Primer design\ntokens in the frontend stylesheet keyed by exactly this string, so a\nvariant renamed here renders as no theme at all.\n\nGitHub also ships a high-contrast pairing for the dimmed and colour-vision\nthemes, applied when the operating system asks for increased contrast.\nThose are not offered as choices, here or on GitHub.",
+      "description": "A colour theme: one of GitHub's, or one made for editors and terminals.\n\nEach has a block of Primer design tokens in the frontend stylesheet keyed\nby exactly this string, so a variant renamed here renders as no theme at\nall. GitHub's keep the names GitHub gives them; the others say first\nwhether they are light or dark, because that is read off the name.\n\nGitHub also ships a high-contrast pairing for the dimmed and colour-vision\nthemes, applied when the operating system asks for increased contrast.\nThose are not offered as choices, here or on GitHub.",
       "type": "string",
       "enum": [
         "light",
@@ -382,7 +389,32 @@
         "dark_dimmed",
         "dark_high_contrast",
         "dark_colorblind",
-        "dark_tritanopia"
+        "dark_tritanopia",
+        "light_dayfox",
+        "light_dawnfox",
+        "light_tokyonight_day",
+        "light_catppuccin_latte",
+        "light_gruvbox",
+        "light_gruvbox_material",
+        "light_everforest",
+        "light_kanagawa_lotus",
+        "light_rose_pine_dawn",
+        "light_one_half",
+        "light_melange",
+        "light_zenbones",
+        "dark_nightfox",
+        "dark_duskfox",
+        "dark_nordfox",
+        "dark_terafox",
+        "dark_carbonfox",
+        "dark_tokyonight",
+        "dark_catppuccin_mocha",
+        "dark_gruvbox",
+        "dark_gruvbox_material",
+        "dark_dracula",
+        "dark_nord",
+        "dark_kanagawa_wave",
+        "dark_rose_pine"
       ]
     },
     "NewWindowBehavior": {
@@ -1161,6 +1193,26 @@
         }
       ]
     },
+    "BuiltinConfig": {
+      "description": "How the models of the Built-in lenses are run.",
+      "type": "object",
+      "properties": {
+        "device": {
+          "description": "Where the engine runs the models: `auto` lets it use the GPU it finds\nand falls back to the processor when the GPU fails; `cpu` keeps the\nmodels on the processor from the start.",
+          "$ref": "#/$defs/BuiltinDevice",
+          "default": "auto"
+        }
+      },
+      "additionalProperties": false
+    },
+    "BuiltinDevice": {
+      "description": "The processor the engine of the Built-in lenses runs on.",
+      "type": "string",
+      "enum": [
+        "auto",
+        "cpu"
+      ]
+    },
     "Mount": {
       "description": "A source of documents other than the disk — a knowledge base, a wiki —\nshown in the panel and read through a driver: a program Arto starts and\nasks for the source's documents.",
       "type": "object",
@@ -1174,14 +1226,10 @@
           "type": "string"
         },
         "driver": {
-          "description": "A driver included in Arto. Omit `command` when choosing one.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/BuiltinDriver"
-            },
-            {
-              "type": "null"
-            }
+          "description": "The id of the extension that is the driver, as added in Preferences.\nOmit `command` when choosing one.",
+          "type": [
+            "string",
+            "null"
           ]
         },
         "command": {
@@ -1200,13 +1248,6 @@
         "label"
       ],
       "additionalProperties": false
-    },
-    "BuiltinDriver": {
-      "description": "Drivers included in the application, requiring no separate executable.",
-      "type": "string",
-      "enum": [
-        "slite"
-      ]
     }
   }
 }

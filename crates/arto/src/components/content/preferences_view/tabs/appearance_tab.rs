@@ -9,7 +9,7 @@ use dioxus::prelude::*;
 use rust_i18n::t;
 use std::path::PathBuf;
 
-/// The language of Arto's own words, and which of GitHub's themes the
+/// The language of Arto's own words, and which colour themes the
 /// window paints.
 ///
 /// What the window does with the theme on the next startup, or in the next

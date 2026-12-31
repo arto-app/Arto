@@ -74,7 +74,7 @@ fn strip_font_faces(css: &str, prefix: &str) -> String {
 
 /// Remove the `[data-theme=…]` rules for every theme but `light` and `dark`.
 ///
-/// The stylesheet carries all of GitHub's themes because the app lets the
+/// The stylesheet carries every theme because the app lets the
 /// reader pick any of them at any time. A page is written for one pair: the
 /// bootstrap writes one of these two names onto the root element and nothing
 /// afterwards can name a third.

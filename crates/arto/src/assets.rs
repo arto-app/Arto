@@ -93,11 +93,6 @@ pub fn with_asset_protocol(config: Config) -> Config {
                 return;
             }
 
-            if let Some(key) = path.strip_prefix("/builtin/model/") {
-                let selected = crate::builtin::models::exposed(key);
-                std::thread::spawn(move || responder.respond(respond_with_model(selected)));
-                return;
-            }
             if path == CUSTOM_CSS_PATH {
                 std::thread::spawn(move || {
                     responder.respond(respond_with_stylesheet(&Preferences::custom_css_path()));
@@ -298,26 +293,6 @@ fn data_url(mime: &str, bytes: &[u8]) -> String {
     )
 }
 
-fn respond_with_model(path: Option<std::path::PathBuf>) -> Response<Cow<'static, [u8]>> {
-    let Some(bytes) = path.and_then(|path| {
-        if path.metadata().ok()?.len() > crate::builtin::models::MAX_WEBGPU_MODEL_BYTES {
-            return None;
-        }
-        read_bounded(&path, crate::builtin::models::MAX_WEBGPU_MODEL_BYTES)
-            .inspect_err(|error| tracing::debug!(?path, %error, "Model could not be read"))
-            .ok()
-    }) else {
-        return not_found();
-    };
-    Response::builder()
-        .status(200)
-        .header("Content-Type", "application/octet-stream")
-        .header("Access-Control-Allow-Origin", "*")
-        .header("Cache-Control", "no-store")
-        .body(Cow::Owned(bytes))
-        .expect("valid model response")
-}
-
 /// The whole of the file at `path`, unless it is longer than `max_size`.
 fn read_bounded(path: &std::path::Path, max_size: u64) -> std::io::Result<Vec<u8>> {
     let file = std::fs::File::open(path)?;
@@ -331,19 +306,6 @@ fn read_bounded(path: &std::path::Path, max_size: u64) -> std::io::Result<Vec<u8
         ));
     }
     Ok(bytes)
-}
-
-#[cfg(any(not(all(target_os = "macos", target_arch = "aarch64")), test))]
-pub(crate) fn builtin_model_url(key: &str) -> String {
-    format!("{ORIGIN}/builtin/model/{key}")
-}
-#[cfg(any(not(all(target_os = "macos", target_arch = "aarch64")), test))]
-pub(crate) fn translation_compat_wasm_url() -> String {
-    url(frontend::TRANSLATION_COMPAT_WASM)
-}
-#[cfg(any(not(all(target_os = "macos", target_arch = "aarch64")), test))]
-pub(crate) fn translation_wasm_url() -> String {
-    url(frontend::TRANSLATION_WASM)
 }
 
 #[cfg(test)]

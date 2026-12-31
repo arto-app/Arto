@@ -114,7 +114,7 @@
               # 2. Run: nix build .#frontend-assets
               # 3. Copy the expected hash from error message
               # 4. Update hash value below
-              hash = "sha256-NkOQJMC6cbsSAd16wuc9Dic49bY5oT6VU9OYr3IlX/4=";
+              hash = "sha256-JhNtY82pZTPp6SaPVSRFRnJbWmds2ypiSeISxXmn1hk=";
               fetcherVersion = 3;
             };
 
@@ -157,6 +157,10 @@
                 # Shown in Preferences beside the settings of a driver, and
                 # embedded with include_str! like the translations.
                 (root + /docs/spec/drivers.md)
+                # The sources and licences of the colour themes, embedded with
+                # include_str! by the page crate.
+                (root + /frontend/themes/SOURCES.md)
+                (root + /frontend/themes/LICENSES)
                 # Dioxus.toml references the icon, Info.plist, the NSIS hook
                 # and LICENSE by relative path from the app crate. Only those
                 # subtrees are included: the Quick Look shim and the bundle
@@ -170,11 +174,9 @@
             strictDeps = true;
             # Pass version to build.rs via environment variable
             ARTO_BUILD_VERSION = artoVersion;
-            nativeBuildInputs =
-              lib.optionals isDarwin [ pkgs.cmake ]
-              ++ lib.optionals isLinux [
-                pkgs.pkg-config
-              ];
+            nativeBuildInputs = lib.optionals isLinux [
+              pkgs.pkg-config
+            ];
             buildInputs =
               lib.optionals isDarwin [
                 pkgs.libiconv
@@ -235,7 +237,6 @@
                     pkgs.dioxus-cli
                   ]
                   ++ lib.optionals isDarwin [
-                    pkgs.cmake
                     pkgs.darwin.autoSignDarwinBinariesHook
                   ]
                   ++ lib.optionals isLinux [
@@ -433,8 +434,6 @@
           pkgs.mkShell {
             packages = [
               (rust.override { targets = [ "aarch64-apple-darwin" ]; })
-              llvm.llvm # cmake looks for a Mach-O ar and install_name_tool
-              pkgs.cmake # llama.cpp, which the Metal backend compiles
               pkgs.just
             ];
             CC_aarch64_apple_darwin = clangFor "clang";
@@ -486,7 +485,6 @@
               pkgs.just
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
-              pkgs.cmake
               pkgs.libiconv
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [

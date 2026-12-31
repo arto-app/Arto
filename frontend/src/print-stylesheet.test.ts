@@ -132,4 +132,16 @@ describe("the print stylesheet", () => {
     expect(printed(".markdown-body", "color")).toBe("var(--text-color)");
     document.documentElement.removeAttribute("data-arto-pdf");
   });
+
+  test("prints a tinted light theme on white, and exports it as it is read", () => {
+    const root = document.documentElement;
+    root.setAttribute("data-theme", "light_gruvbox");
+    expect(printed("html", "--bgColor-default")).toBe("#ffffff");
+
+    root.setAttribute("data-arto-pdf", "");
+    expect(printed("html", "--bgColor-default")).toBeUndefined();
+
+    root.removeAttribute("data-arto-pdf");
+    root.removeAttribute("data-theme");
+  });
 });

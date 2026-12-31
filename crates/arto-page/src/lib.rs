@@ -50,6 +50,9 @@ mod css;
 mod document;
 #[cfg(feature = "ffi")]
 pub mod ffi;
+mod theme_licenses;
+
+pub use theme_licenses::theme_licenses;
 
 /// Maximum size of a Markdown file this crate will read. Guards against
 /// unbounded reads from a `.md`-named file that is really a symlink to an
@@ -65,9 +68,9 @@ pub struct PageOptions {
     /// The colour theme the page opens in. `Auto` follows the viewer's
     /// `prefers-color-scheme`.
     pub theme: Theme,
-    /// Which of GitHub's themes light mode paints.
+    /// Which theme light mode paints.
     pub light_theme: ColorTheme,
-    /// Which of GitHub's themes dark mode paints.
+    /// Which theme dark mode paints.
     pub dark_theme: ColorTheme,
     /// How the text is set: line length, line height, face and size.
     pub typography: TypographyConfig,

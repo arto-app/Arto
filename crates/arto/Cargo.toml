@@ -28,7 +28,8 @@ anyhow.workspace = true
 arboard = "3.6.1"
 arto-config.workspace = true
 arto-driver.workspace = true
-arto-driver-slite = { path = "../arto-driver-slite" }
+arto-engine.workspace = true
+arto-extension.workspace = true
 arto-lsp.workspace = true
 arto-mcp.workspace = true
 arto-keybindings.workspace = true
@@ -61,7 +62,7 @@ thiserror.workspace = true
 tokio = { version = "1.52.3", features = ["io-util", "process", "rt", "sync", "time"] }
 tracing.workspace = true
 pulldown-cmark = { version = "0.13.6", default-features = false }
-ureq = "3.4"
+ureq.workspace = true
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 uuid = { version = "1.0", features = ["v4"] }
 display-info = "0.5.9"
@@ -92,10 +93,6 @@ core-graphics = "0.25"
 core-foundation = "0.10.1"
 lopdf = { version = "0.48.0", default-features = false }
 tracing-oslog = "0.3.0"
-
-[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
-# The latest published release (0.1.161) lacks the PLaMo 3 tokenizer.
-llama-cpp-2 = { git = "https://github.com/utilityai/llama-cpp-rs", rev = "afb9b5656b178bb8ae2feb836ef4f5729d91be59", default-features = false, features = ["metal"] }
 
 [build-dependencies]
 flate2 = "1.1"

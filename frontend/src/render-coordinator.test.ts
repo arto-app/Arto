@@ -410,5 +410,41 @@ describe("RenderCoordinator", () => {
       await flushRaf();
       expect(rafCallbacks.length).toBe(0);
     });
+
+    test.each([0, 1, 2, 3, 4])(
+      "draws a document that replaced another during a render, after %i renders that each found something new",
+      async (busy) => {
+        const frame = async (): Promise<void> => {
+          const callbacks = rafCallbacks;
+          rafCallbacks = [];
+          for (const cb of callbacks) cb();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        };
+        document.body.innerHTML =
+          '<div id="chrome"></div><article class="markdown-body"><p>old</p></article>';
+        const drawn: Array<string | null> = [];
+        vi.mocked(mathRenderer.renderMath).mockImplementation((body) => {
+          drawn.push(body.textContent);
+        });
+        const coordinator = new RenderCoordinator();
+        coordinator.init();
+        await frame();
+
+        for (let i = 0; i < busy; i++) {
+          document.querySelector("#chrome")!.setAttribute("data-n", String(i));
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          const before = drawn.length;
+          for (let k = 0; k < 10 && drawn.length === before; k++) await frame();
+        }
+        document.querySelector(".markdown-body")!.innerHTML = "<p>new</p>";
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await flushRaf();
+        await flushRaf();
+
+        expect(drawn[drawn.length - 1]).toBe("new");
+        expect(rafCallbacks.length).toBe(0);
+        coordinator.destroy();
+      },
+    );
   });
 });

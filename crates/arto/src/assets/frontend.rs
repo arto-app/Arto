@@ -29,41 +29,22 @@ pub const MAIN_STYLE: Bundled = Bundled {
     mime: "text/css; charset=utf-8",
 };
 
-pub const TRANSLATION_WASM: Bundled = Bundled {
-    name: "translation.wasm",
-    mime: "application/wasm",
-};
-pub const TRANSLATION_COMPAT_WASM: Bundled = Bundled {
-    name: "translation-compat.wasm",
-    mime: "application/wasm",
-};
-const BUNDLE: [Bundled; 4] = [
-    MAIN_SCRIPT,
-    MAIN_STYLE,
-    TRANSLATION_WASM,
-    TRANSLATION_COMPAT_WASM,
-];
+const BUNDLE: [Bundled; 2] = [MAIN_SCRIPT, MAIN_STYLE];
 
 /// The file a request names, or `None` when it names nothing the app serves.
 pub fn bundled(name: &str) -> Option<Bundled> {
-    BUNDLE.into_iter().find(|file| file.name == name)
+    BUNDLE.iter().copied().find(|file| file.name == name)
 }
 
 #[cfg(not(debug_assertions))]
 mod source {
-    use super::{Bundled, MAIN_SCRIPT, MAIN_STYLE, TRANSLATION_COMPAT_WASM, TRANSLATION_WASM};
+    use super::{Bundled, MAIN_SCRIPT, MAIN_STYLE};
     use std::borrow::Cow;
     use std::io::Read;
     use std::sync::OnceLock;
 
     const MAIN_SCRIPT_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/main.js.gz"));
     const MAIN_STYLE_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/main.css.gz"));
-
-    const TRANSLATION_WASM_GZ: &[u8] =
-        include_bytes!(concat!(env!("OUT_DIR"), "/translation.wasm.gz"));
-
-    const COMPAT_WASM_GZ: &[u8] =
-        include_bytes!(concat!(env!("OUT_DIR"), "/translation-compat.wasm.gz"));
 
     /// The file's bytes, decompressed once for the whole process rather than
     /// once per window.
@@ -75,14 +56,10 @@ mod source {
     pub fn bytes(file: Bundled) -> Option<Cow<'static, [u8]>> {
         static SCRIPT: OnceLock<Vec<u8>> = OnceLock::new();
         static STYLE: OnceLock<Vec<u8>> = OnceLock::new();
-        static WASM: OnceLock<Vec<u8>> = OnceLock::new();
-        static COMPAT: OnceLock<Vec<u8>> = OnceLock::new();
 
         let (cell, compressed) = match file {
             MAIN_SCRIPT => (&SCRIPT, MAIN_SCRIPT_GZ),
             MAIN_STYLE => (&STYLE, MAIN_STYLE_GZ),
-            TRANSLATION_WASM => (&WASM, TRANSLATION_WASM_GZ),
-            TRANSLATION_COMPAT_WASM => (&COMPAT, COMPAT_WASM_GZ),
             _ => return None,
         };
         Some(Cow::Borrowed(

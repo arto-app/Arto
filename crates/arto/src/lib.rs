@@ -8,8 +8,9 @@ pub mod cli;
 mod components;
 mod config;
 mod document_link;
-pub mod drivers;
+mod drivers;
 mod events;
+mod extensions;
 mod files;
 mod fuzzy;
 mod highlight_color;
@@ -218,6 +219,7 @@ fn handle_app_event<T>(event: &Event<'_, T>) {
         }
         Event::LoopDestroyed => {
             mounts::stop_all();
+            builtin::stop_all();
             relaunch::on_loop_destroyed();
         }
         Event::MainEventsCleared => {

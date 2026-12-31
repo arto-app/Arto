@@ -29,7 +29,7 @@ pub mod mount;
 pub(crate) use disk::search_listing;
 
 use crate::state::Unreadable;
-use crate::watcher::{Changes, Watch, WatcherError};
+use crate::watcher::{Changes, Watch, WatcherError, FILE_WATCHER};
 use arto_types::Location;
 use std::collections::HashSet;
 use std::future::Future;
@@ -166,6 +166,11 @@ pub enum Subscription {
     Document(Watch<()>),
     /// A folder's watch.
     Listing(Watch<Vec<PathBuf>>),
+    /// The watch of the folder `file` belongs in, for a file that is not there.
+    Return {
+        folder: Watch<Vec<PathBuf>>,
+        file: PathBuf,
+    },
     /// A source's word on [`announce`], about `at`.
     Announced {
         changes: broadcast::Receiver<Option<Location>>,
@@ -180,6 +185,11 @@ impl Changes for Subscription {
         match self {
             Self::Document(watch) => watch.recv().await,
             Self::Listing(watch) => watch.recv().await.map(|_| ()),
+            Self::Return { folder, file } => loop {
+                if folder.recv().await?.contains(file) {
+                    return Some(());
+                }
+            },
             Self::Announced { changes, at } => loop {
                 match changes.recv().await {
                     // `None` is anything at all.
@@ -436,6 +446,21 @@ pub async fn resolve(from: &Location, target: &str) -> Result<Option<Location>, 
 
 pub fn watch_document(location: &Location) -> Result<Subscription, WatcherError> {
     source_of(location).watch_document(location)
+}
+
+/// Tell when the document at `location`, which could not be read, may be
+/// there to read again.
+///
+/// A file is looked for in its folder: a watch on the file itself is a watch
+/// on nothing while it is gone, and on Linux it does not outlive the file.
+pub fn watch_for_return(location: &Location) -> Result<Subscription, WatcherError> {
+    match local_path(location).and_then(|file| Some((file, file.parent()?))) {
+        Some((file, folder)) => Ok(Subscription::Return {
+            folder: FILE_WATCHER.watch_directory_non_recursive(folder)?,
+            file: file.to_path_buf(),
+        }),
+        None => watch_document(location),
+    }
 }
 
 pub fn watch_listing(location: &Location) -> Result<Subscription, WatcherError> {

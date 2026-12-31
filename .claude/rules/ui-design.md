@@ -69,8 +69,8 @@ theme-aware and defined alongside the rest of the palette (below).
 
 ### Colours are Primer tokens
 
-Arto paints one of GitHub's themes, chosen in the preferences for light mode
-and for dark mode independently. The palette therefore is not written by hand:
+Arto paints one of GitHub's themes or a named editor theme, chosen in the
+preferences for light mode and for dark mode independently. The palette therefore is not written by hand:
 
 - `@primer/primitives` ships a block of design tokens per theme. The renderer's
   package, `@arto-app/markdown`, re-scopes each block onto
@@ -78,6 +78,13 @@ and for dark mode independently. The palette therefore is not written by hand:
   which the app's stylesheet imports.
   The names are GitHub's (`light`, `dark_dimmed`, `light_high_contrast`, …) and
   the Rust `ColorTheme` enum decides which ones are offered.
+- The other themes are palettes in `frontend/themes/`, sixteen colours, a
+  background and a foreground each. `frontend/build/named-themes.ts` gives each
+  the same tokens at build time (`style/generated/named-themes.css`), bent as
+  far as legibility needs. A stylesheet that reads a Primer token none read
+  before has to have it added there; its test names what is missing.
+- Whether a theme is dark is read off its name, by the stylesheets, Rust and the
+  renderer alike, so every name starts with `light` or `dark`.
 - `variables.css` maps Arto's semantic variables onto those tokens in a single
   `[data-theme]` block — `--bg-color: var(--bgColor-default)`,
   `--link-color: var(--fgColor-accent)`, and so on. Changing the theme changes
@@ -246,7 +253,7 @@ Which control a setting gets follows from where its explanation has to live:
 | The setting | Control |
 | --- | --- |
 | A few choices, each needing a line of its own to explain it | `OptionCards` |
-| A choice between GitHub's themes | `ThemePicker` |
+| A choice between the colour themes | `ThemePicker` |
 | Genuinely on or off, and the label says which | `ToggleRow` |
 | A few choices, each a word or two, in a pane full of the same question | `ChoiceRow` |
 

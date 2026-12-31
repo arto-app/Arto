@@ -12,9 +12,29 @@ builtin:
   download_model: モデルをダウンロード（548 MB）
   cancel_download: ダウンロードを中止
   remove_model: ダウンロードしたモデルを削除
-  model_license: モデルの詳細と PLaMo Community License
+  model_attribution: Built with PLaMo
+  model_terms: モデルを使うと、PLaMo Community License に同意したことになります。組織内での利用を含む商業目的の利用には、Preferred Networks への事前登録が必要です。また、利用者とその関係会社のいずれも、直近事業年度の収入または売上が 10 億円を超えていないことが条件です。満たさない場合は、Preferred Networks の商業用ライセンスが必要です。
+  model_license: PLaMo Community License
+  model_registration: 商業目的で使うための登録
+  model_details: モデルの詳細
   not_downloaded: 設定 → Lens でローカルモデルをダウンロードしてから、この Lens を再生成してください。
-  host_unavailable: 内蔵モデルを利用できません。Lens を再生成すると続行できます。
+  no_engine: 内蔵モデルの Lens にはエンジン拡張が必要です。設定 → Lens で追加してから、この Lens を再生成してください。
+  engine_unavailable: "エンジンを起動できませんでした: %{reason}"
+  engine_unsupported: "このコンピューターではエンジンを実行できません: %{reason}"
+  engine_lacks:
+    translate: 追加したエンジンは翻訳に対応していません。この Lens には翻訳できるエンジンが必要です。
+    chat: 追加したエンジンは対話に対応していません。この Lens には対話できるエンジンが必要です。
+  engine:
+    title: エンジン
+    description: 内蔵モデルの Lens は、エンジン拡張でモデルを動かします。エンジン拡張は作者が GitHub で配布するプログラムで、ドライバーと同じようにここで追加します。Arto は内蔵モデルの Lens が必要とするときに起動し、しばらく使わないと停止します。
+    missing: エンジンはまだ追加されていません。追加するまで、内蔵モデルの Lens は動きません。
+    installed: "%{name} %{version} · %{backend}"
+    unsupported: "このコンピューターではエンジンを実行できません: %{reason}"
+    device:
+      label: モデルを動かす場所
+      description: 自動では、エンジンが見つけた GPU を使い、GPU で失敗したときはプロセッサーに切り替えます。CPU では、最初からプロセッサーでモデルを動かします。遅くなりますが、どのマシンでも動きます。
+      auto: 自動
+      cpu: CPU
   failed: "内蔵モデルの実行に失敗しました: %{reason}"
   invalid_output: 完全な回答が得られませんでした。原文をそのまま表示します。
   context_hint: 512〜32768 トークン。空欄の場合は 4096 です。

@@ -3,27 +3,10 @@ import path from "path";
 import fs from "fs";
 
 import { type BundleConsumer, syncBundlePlugin } from "./build/sync-bundle";
+import { namedThemesCss } from "./build/named-themes";
 import { writeIfChanged } from "./build/write-if-changed";
 
 import icons from "./icons.json" with { type: "json" };
-
-function translationWasmPlugin(): Plugin {
-  return {
-    name: "translation-wasm",
-    generateBundle() {
-      for (const [name, source] of [
-        ["translation.wasm", "@wllama/wllama/esm/wasm/wllama.wasm"],
-        ["translation-compat.wasm", "@wllama/wllama-compat/wasm/wllama.wasm"],
-      ]) {
-        this.emitFile({
-          type: "asset",
-          fileName: name,
-          source: fs.readFileSync(path.join(import.meta.dirname, "node_modules", source)),
-        });
-      }
-    },
-  };
-}
 
 function iconSpritePlugin(): Plugin {
   return {
@@ -61,6 +44,18 @@ function iconSpritePlugin(): Plugin {
   };
 }
 
+function namedThemesPlugin(): Plugin {
+  return {
+    name: "named-themes-generator",
+    buildStart() {
+      writeIfChanged(
+        path.join(import.meta.dirname, "style/generated/named-themes.css"),
+        namedThemesCss(),
+      );
+    },
+  };
+}
+
 /**
  * Crates that embed the bundle. The library bundles the page also needs come
  * with the released `arto-markdown` crate, built from the same package this
@@ -73,13 +68,7 @@ const bundleConsumers: BundleConsumer[] = [
   // already carries everything it holds.
   {
     dir: path.resolve(import.meta.dirname, "../crates/arto/assets/frontend"),
-    files: [
-      "main.js",
-      "main.css",
-      "icons/tabler-sprite.svg",
-      "translation.wasm",
-      "translation-compat.wasm",
-    ],
+    files: ["main.js", "main.css", "icons/tabler-sprite.svg"],
   },
   // The page crate inlines the stylesheet and the page runtime, and takes the
   // library bundles from the renderer crate.
@@ -99,7 +88,7 @@ export default defineConfig(({ mode }) => {
   return {
     base: "/assets/frontend/",
     root: ".",
-    plugins: [translationWasmPlugin(), iconSpritePlugin(), syncBundlePlugin(consumers, production)],
+    plugins: [iconSpritePlugin(), namedThemesPlugin(), syncBundlePlugin(consumers, production)],
     build: {
       outDir,
       // In dev mode, keep existing files for incremental updates

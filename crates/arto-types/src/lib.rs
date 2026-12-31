@@ -7,10 +7,12 @@
 //! crate does not pull in the whole configuration — the Markdown pipeline and
 //! the keybindings among it — for two enums.
 
+mod extension;
 mod file_open_behavior;
 mod location;
 mod theme;
 
+pub use extension::*;
 pub use file_open_behavior::*;
 pub use location::*;
 pub use theme::*;

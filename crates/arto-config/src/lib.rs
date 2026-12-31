@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 mod atomic_write;
 mod behavior;
+mod builtin_config;
 mod color_theme;
 mod directory_config;
 mod font_stack;
@@ -40,6 +41,7 @@ pub use arto_markdown::{RawHtml, RenderOptions};
 pub use arto_types::{FileOpenBehavior, Theme};
 pub use atomic_write::*;
 pub use behavior::*;
+pub use builtin_config::*;
 pub use color_theme::*;
 pub use directory_config::*;
 pub use language::*;
@@ -88,6 +90,8 @@ pub struct Config {
     /// Commands the reader can look at a document through.
     #[serde(deserialize_with = "lenses::deserialize_lenses")]
     pub lenses: Vec<Lens>,
+    /// How the Built-in lenses run their models.
+    pub builtin: BuiltinConfig,
     /// Sources of documents other than the disk, each read through a
     /// driver of its own and shown in the panel below the folders.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -227,6 +231,9 @@ mod tests {
         let config = Config {
             schema: SchemaUrl("https://example.com/config.schema.json".to_string()),
             language: Language::Ja,
+            builtin: BuiltinConfig {
+                device: BuiltinDevice::Cpu,
+            },
             theme: ThemeConfig {
                 default_theme: Theme::Dark,
                 light_theme: ColorTheme::LightHighContrast,

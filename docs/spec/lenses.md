@@ -182,9 +182,9 @@ and the others stay available. An unknown `display` or `agent` makes
 
 ## Built-in models
 
-**Built-in** runs a model on this computer, without an external program, model server or API key. The model can be one Arto manages, or a local GGUF chat model selected in Preferences. Model resources are shared across lenses and windows.
+**Built-in** runs a model on this computer, without a model server or API key. The model can be one Arto manages, or a local GGUF chat model selected in Preferences. The model is run by an [engine](./engines.md), an [extension](./extensions.md) added in Preferences → Lenses; until one is added, a Built-in lens reports that it needs one, and the Lenses pane offers the engine Arto knows. One engine serves every lens and window.
 
-The existing **Translate the page** preset uses PLaMo. It offers the required model's download and translation direction before adding the lens. Downloading is explicit and can be cancelled. Deleting the downloaded model leaves saved lens answers intact. Model details and its license are linked beside the download. Other presets and ordinary lenses can also choose Built-in.
+The existing **Translate the page** preset uses PLaMo. It offers the required model's download and translation direction before adding the lens. Downloading is explicit and can be cancelled. Deleting the downloaded model leaves saved lens answers intact. PLaMo is credited beside the download, with what its license asks of commercial use and links to the license, the registration and the model's details. Other presets and ordinary lenses can also choose Built-in.
 
 A Built-in chat lens names its model and instruction in the same way as other agent lenses:
 
@@ -215,9 +215,9 @@ The PLaMo preset is an ordinary Built-in lens with structured translation settin
 
 `translation.direction` is `"ja-en"` for Japanese-English translation in either direction, or `{"from": "auto" | "en" | "ja", "to": "en" | "ja"}` for a fixed destination. These settings require Built-in and PLaMo; `prompt` and chat-only settings do not apply. The preset retains Markdown structure, code, formulas and link destinations while translating prose. Syntax the translation parser cannot classify, including wiki links, Zenn containers and ambiguous CJK emphasis, is kept as written. A failed piece leaves its original block in place.
 
-Every display, stop, regeneration, original-text and saved-answer workflow remains available. Built-in chat displays a completed answer. Page translation follows the area being read and shows completed blocks while the rest is being translated. On Apple Silicon several blocks are translated at once, however the lens sets `concurrency`. Saved answers can be restored without the model present.
+Every display, stop, regeneration, original-text and saved-answer workflow remains available. Built-in chat displays a completed answer. Page translation follows the area being read and shows completed blocks while the rest is being translated. Several blocks are translated at once, as many as the engine allows, however the lens sets `concurrency`. Saved answers can be restored without the model present.
 
-Built-in uses Metal on Apple Silicon and WebGPU on other systems. If the required GPU support is unavailable, it reports the failure and retains the original; it never falls back to a remote service. WebGPU can read local model files up to 2 GiB. Models are loaded for uncached work and released after inactivity; changing models or context size replaces the loaded resources.
+The engine runs the model on the GPU it finds, or on the processor when `builtin.device` in [`config.json`](./configuration.md#built-in-lenses) says `cpu`. When the GPU fails, the engine is started again on the processor and the work is tried once more there, and stays on the processor until Arto is started again. A failure that remains is reported, and the original is kept; Built-in never falls back to a remote service. An engine that cannot run on this computer at all, because the processor lacks what it needs, says so when it is added and in the Lenses pane. The engine is started when a Built-in lens needs it and stopped after a while unused; it loads models for uncached work and releases them after inactivity. An engine that does not answer within the time the lens allows is stopped, and the next request starts a fresh one. A lens whose engine does not offer what it needs, translation or chat, reports that instead of asking. A lens whose engine is replaced while it runs, as when the extension is updated, finishes on the engine installed now. An engine the reader removes is stopped at once, and a lens running on it reports that no engine is added.
 
 ## Agents
 

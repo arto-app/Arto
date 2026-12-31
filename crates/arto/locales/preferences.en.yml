@@ -19,10 +19,10 @@ preferences:
       title: "Themes"
       light:
         label: "Light Theme"
-        description: "Which of GitHub's themes to paint in light mode."
+        description: "Which theme to paint in light mode."
       dark:
         label: "Dark Theme"
-        description: "Which of GitHub's themes to paint in dark mode. A light theme is a valid choice here."
+        description: "Which theme to paint in dark mode. A light theme is a valid choice here."
     custom_css:
       title: "Custom Stylesheet"
       description: "custom.css in the configuration folder is applied after Arto's own styles, in every window and when printing. Saving it applies it at once."
@@ -57,6 +57,10 @@ preferences:
     show_dark_themes: "Show dark themes too"
     hide_light_themes: "Hide light themes"
     hide_dark_themes: "Hide dark themes"
+    github_light_themes: "GitHub, light"
+    github_dark_themes: "GitHub, dark"
+    editor_light_themes: "Editor themes, light"
+    editor_dark_themes: "Editor themes, dark"
   themes:
     light: "Light default"
     light_high_contrast: "Light high contrast"
@@ -324,4 +328,5 @@ preferences:
     open_in_finder: "Open in Finder"
     view_on_github: "View on GitHub"
     report_issue: "Report an Issue"
+    theme_licenses: "Colour theme licences"
     created_by: "Created by %{author}"

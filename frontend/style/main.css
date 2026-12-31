@@ -1,9 +1,11 @@
 /* Primer design tokens: theme-independent scales, then one block per theme
-   (generated from @primer/primitives by the renderer's package), then the Markdown
-   stylesheet that reads them. */
+   (GitHub's generated from @primer/primitives by the renderer's package, the
+   others from ./themes by this one's build), then the Markdown stylesheet that
+   reads them. */
 @import url("@primer/primitives/dist/css/base/size/size.css");
 @import url("@primer/primitives/dist/css/base/typography/typography.css");
 @import url("@arto-app/markdown/style/generated/primer-themes.css");
+@import url("./generated/named-themes.css");
 @import url("@primer/css/dist/markdown.css");
 
 /* Variables and utilities */
@@ -44,7 +46,7 @@
 @import url("./components/content/content-cursor.css");
 @import url("./components/content/changes.css");
 @import url("./components/content/task-ticks.css");
-@import url("./components/content/slite.css");
+@import url("./components/content/source-children.css");
 
 /* Special windows */
 @import url("./components/viewer-window.css");

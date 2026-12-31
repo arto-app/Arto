@@ -19,10 +19,10 @@ preferences:
       title: "テーマ"
       light:
         label: "ライトテーマ"
-        description: "ライトモードで使う GitHub のテーマです。"
+        description: "ライトモードで使うテーマです。"
       dark:
         label: "ダークテーマ"
-        description: "ダークモードで使う GitHub のテーマです。ライト系のテーマも選べます。"
+        description: "ダークモードで使うテーマです。ライト系のテーマも選べます。"
     custom_css:
       title: "カスタムスタイルシート"
       description: "設定フォルダの custom.css を、Arto 自身のスタイルの後に、すべてのウインドウと印刷に適用します。保存するとすぐに反映されます。"
@@ -57,6 +57,10 @@ preferences:
     show_dark_themes: "ダーク系のテーマも表示"
     hide_light_themes: "ライト系のテーマを隠す"
     hide_dark_themes: "ダーク系のテーマを隠す"
+    github_light_themes: "GitHub（ライト）"
+    github_dark_themes: "GitHub（ダーク）"
+    editor_light_themes: "エディター由来（ライト）"
+    editor_dark_themes: "エディター由来（ダーク）"
   themes:
     light: "ライト（既定）"
     light_high_contrast: "ライト（ハイコントラスト）"
@@ -324,4 +328,5 @@ preferences:
     open_in_finder: "Finder で開く"
     view_on_github: "GitHub で見る"
     report_issue: "問題を報告"
+    theme_licenses: "カラーテーマのライセンス"
     created_by: "作者: %{author}"
