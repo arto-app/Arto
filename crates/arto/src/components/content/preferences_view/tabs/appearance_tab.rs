@@ -133,7 +133,9 @@ fn CustomStylesheet(path: PathBuf) -> Element {
         match crate::user_stylesheet::create_if_missing(&path) {
             Ok(()) => {
                 failure.set(None);
-                exists.set(true);
+                // Not `true`: `create_new` also answers "exists" for a directory
+                // or a dangling link at the path, which serves nothing.
+                exists.set(path.is_file());
                 std::thread::spawn(move || crate::user_stylesheet::open(&path));
             }
             Err(error) => {
