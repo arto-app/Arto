@@ -22,14 +22,8 @@ app:
     yesterday: "Yesterday"
     this_week: "This week"
     last_week: "Last week"
-    weekday:
-      mon: "Mon"
-      tue: "Tue"
-      wed: "Wed"
-      thu: "Thu"
-      fri: "Fri"
-      sat: "Sat"
-      sun: "Sun"
+    yesterday_at: "Yesterday %{time}"
+    days_ago: "%{count} days ago"
   save_image:
     filter: "%{format} Image"
     filter_any: "Image"

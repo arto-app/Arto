@@ -299,8 +299,10 @@
 /* The panel is resized by hand, so what a row can afford is a question about
    the panel and not about the window. Below this width the row is the name
    alone: a clock in a column too narrow for the name it qualifies is two
-   things illegible instead of one thing readable. */
-@container left-panel (width < 210px) {
+   things illegible instead of one thing readable. The width is set by the
+   widest label, "Yesterday 19:44", beside which a name at this width still
+   keeps a dozen characters. */
+@container left-panel (width < 260px) {
   .left-sidebar-row-when {
     display: none;
   }
