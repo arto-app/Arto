@@ -229,10 +229,12 @@ pub fn image_base_url() -> String {
 /// Head markup is parsed with the page and applies before anything shows.
 pub fn main_head() -> String {
     // Linked whether or not the file exists, so that creating it has a link
-    // to reload.
+    // to reload; named with its revision, so that a window can tell a change
+    // it missed while opening from the one it was written with.
     format!(
-        r#"<link rel="stylesheet" href="{}"><link id="arto-custom-css" rel="stylesheet" href="{ORIGIN}{CUSTOM_CSS_PATH}?r=0">{}"#,
+        r#"<link rel="stylesheet" href="{}"><link id="arto-custom-css" rel="stylesheet" href="{ORIGIN}{CUSTOM_CSS_PATH}?r={}">{}"#,
         url(frontend::MAIN_STYLE),
+        crate::config::user_stylesheet_revision(),
         crate::i18n::frontend_catalog(),
     )
 }
@@ -359,6 +361,16 @@ mod tests {
         let reader = head.find(&format!(r#"href="{ORIGIN}/custom.css"#)).unwrap();
         assert!(app < reader, "{head}");
         assert!(head.contains(r#"id="arto-custom-css""#), "{head}");
+    }
+
+    #[test]
+    fn the_reader_stylesheet_link_names_the_current_revision() {
+        let revision = crate::config::user_stylesheet_revision();
+        let head = main_head();
+        assert!(
+            head.contains(&format!(r#"href="{ORIGIN}/custom.css?r={revision}""#)),
+            "{head}"
+        );
     }
 
     #[test]

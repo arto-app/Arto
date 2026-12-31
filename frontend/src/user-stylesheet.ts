@@ -2,23 +2,24 @@
  *  with (`assets::main_head`) and those a reload has put after it. */
 const SELECTOR = "link#arto-custom-css";
 
-let reloads = 0;
-
 /**
- * Ask for the reader's stylesheet again.
+ * Ask for the reader's stylesheet at `revision`, the number of changes it
+ * has seen since launch, unless the page already has that one: a window that
+ * opened with it would otherwise load the same file twice.
  *
  * A new link goes after the newest one, and the ones before it are dropped
  * only once it has settled: changing the address of the link in place would
  * take its rules away until the answer arrived, and the page would flash.
  */
-export function reloadUserStylesheet(): void {
+export function reloadUserStylesheet(revision: number): void {
   const links = document.head.querySelectorAll<HTMLLinkElement>(SELECTOR);
   const newest = links[links.length - 1];
   if (!newest) return;
 
-  const next = newest.cloneNode() as HTMLLinkElement;
   const url = new URL(newest.href);
-  url.searchParams.set("r", String(++reloads));
+  if (url.searchParams.get("r") === String(revision)) return;
+  url.searchParams.set("r", String(revision));
+  const next = newest.cloneNode() as HTMLLinkElement;
   next.href = url.href;
 
   // `error` as well: an `@import` that cannot be reached fails the load, and

@@ -10,6 +10,7 @@ use crate::watcher::FILE_WATCHER;
 use parking_lot::RwLock;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
 use tokio::sync::broadcast;
 
@@ -38,6 +39,22 @@ pub static CONFIG_CHANGED_BROADCAST: LazyLock<broadcast::Sender<()>> =
 /// reason to read the other again.
 pub static USER_STYLESHEET_CHANGED_BROADCAST: LazyLock<broadcast::Sender<()>> =
     LazyLock::new(|| broadcast::channel(16).0);
+
+/// How many times the reader's stylesheet has changed since launch. A
+/// window's head names the revision it was written with, so a window that
+/// started listening late can tell whether it missed one.
+static USER_STYLESHEET_REVISION: AtomicU64 = AtomicU64::new(0);
+
+pub fn user_stylesheet_revision() -> u64 {
+    USER_STYLESHEET_REVISION.load(Ordering::SeqCst)
+}
+
+/// Advanced before it is told, so that whoever hears of the change reads the
+/// revision it belongs to.
+fn user_stylesheet_changed() {
+    USER_STYLESHEET_REVISION.fetch_add(1, Ordering::SeqCst);
+    USER_STYLESHEET_CHANGED_BROADCAST.send(()).ok();
+}
 
 /// Read `config.json` and `keys.toml` again whenever one of them changes on
 /// disk, and tell every window when that changed the configuration; and tell
@@ -83,7 +100,7 @@ pub fn watch_config_files() {
                     reload();
                 }
                 if is_touched(&watched.stylesheet, &changed) {
-                    USER_STYLESHEET_CHANGED_BROADCAST.send(()).ok();
+                    user_stylesheet_changed();
                 }
             }
         });
@@ -218,6 +235,17 @@ mod tests {
             &watched.stylesheet,
             &[target.canonicalize().unwrap()]
         ));
+    }
+
+    #[tokio::test]
+    async fn a_change_advances_the_revision_before_it_is_told() {
+        let mut changes = USER_STYLESHEET_CHANGED_BROADCAST.subscribe();
+        let before = user_stylesheet_revision();
+
+        user_stylesheet_changed();
+
+        assert_eq!(changes.recv().await, Ok(()));
+        assert!(user_stylesheet_revision() > before);
     }
 
     /// Against the real watcher, which names what changed the way the

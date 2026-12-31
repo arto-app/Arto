@@ -23,16 +23,16 @@ describe("user stylesheet", () => {
   test("the page keeps the old stylesheet until the new one has loaded", () => {
     const [old] = links();
 
-    reloadUserStylesheet();
+    reloadUserStylesheet(1);
 
     const [first, next] = links();
     expect(first).toBe(old);
     expect(next?.href).not.toBe(old?.href);
-    expect(next?.href).toContain("artoasset://localhost/custom.css?r=");
+    expect(next?.href).toBe("artoasset://localhost/custom.css?r=1");
   });
 
   test("a loaded stylesheet takes the old one's place", () => {
-    reloadUserStylesheet();
+    reloadUserStylesheet(1);
     const next = links()[1]!;
 
     next.dispatchEvent(new Event("load"));
@@ -42,7 +42,7 @@ describe("user stylesheet", () => {
   });
 
   test("a stylesheet that fails to load still replaces the old one", () => {
-    reloadUserStylesheet();
+    reloadUserStylesheet(1);
     const next = links()[1]!;
 
     next.dispatchEvent(new Event("error"));
@@ -51,9 +51,10 @@ describe("user stylesheet", () => {
   });
 
   test("reloads that overlap end with the newest alone, whichever loads first", () => {
+    let revision = 0;
     for (const newestFirst of [false, true]) {
-      reloadUserStylesheet();
-      reloadUserStylesheet();
+      reloadUserStylesheet(++revision);
+      reloadUserStylesheet(++revision);
       const all = links();
       const older = all[all.length - 2]!;
       const newest = all[all.length - 1]!;
@@ -67,10 +68,27 @@ describe("user stylesheet", () => {
     }
   });
 
+  test("the revision the page opened with is not asked for again", () => {
+    const [old] = links();
+
+    reloadUserStylesheet(0);
+
+    expect(links()).toEqual([old]);
+  });
+
+  test("a revision the page missed while opening is asked for", () => {
+    reloadUserStylesheet(2);
+
+    expect(links().map((link) => link.href)).toEqual([
+      "artoasset://localhost/custom.css?r=0",
+      "artoasset://localhost/custom.css?r=2",
+    ]);
+  });
+
   test("a page without the link is left alone", () => {
     document.head.innerHTML = "";
 
-    reloadUserStylesheet();
+    reloadUserStylesheet(1);
 
     expect(document.head.children).toHaveLength(0);
   });
