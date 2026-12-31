@@ -329,11 +329,14 @@ reader's own; writing one is described in [Writing a driver](./drivers.md).
 Each source is shown in the panel's Places face below the folders, and its
 documents are read like files: they keep their place in the history, the
 stars and the highlights, as long as the mount keeps its `id`. Arto only
-reads a source, never writes to it. A mount with a mistake in it — an empty
-or repeated `id`, neither or both of `driver` and `command` — is left out,
-and the others still apply. Sources can also be added, renamed, set up and
-removed in Preferences > Drivers. A secret saved there is kept in the
-system's credential store, not in this file.
+reads a source, never writes to it. A source whose `driver` names an
+extension that is not installed is left in this file and out of the panel;
+Preferences > Drivers still lists it, and adding the extension brings it
+into the panel. A mount with a mistake in it — an empty or repeated `id`,
+neither or both of `driver` and `command` — is left out, and the others
+still apply. Sources can also be added, renamed, set up and removed in
+Preferences > Drivers. A secret saved there is kept in the system's
+credential store, not in this file.
 
 ## Editor support
 
