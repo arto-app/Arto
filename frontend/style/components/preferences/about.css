@@ -3,9 +3,8 @@
    (Styled like Welcome/No-File page)
    ================================= */
 
-/* About page fills entire settings area without scrolling */
+/* About page fills the settings area, and scrolls once the licences are open */
 .preferences-settings:has(.about-page) {
-  overflow: hidden;
   padding: 0;
 }
 
@@ -14,7 +13,7 @@
   flex-direction: column;
   align-items: center;
   width: 100%;
-  height: 100%;
+  min-height: 100%;
   padding: 4rem 2rem;
   text-align: center;
   box-sizing: border-box;
@@ -161,6 +160,28 @@
 
 .about-link-text {
   flex: 1;
+}
+
+.about-licenses {
+  width: 100%;
+  text-align: left;
+}
+
+.about-licenses > summary {
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  text-align: center;
+  cursor: pointer;
+}
+
+.about-licenses > .markdown-body {
+  margin-top: 1rem;
+  font-size: var(--font-size-sm);
+  user-select: text;
+}
+
+.about-licenses pre {
+  white-space: pre-wrap;
 }
 
 .about-footer {

@@ -95,6 +95,8 @@ pub fn AboutTab() -> Element {
                     }
                 }
 
+                ThemeLicenses {}
+
                 // Footer
                 div {
                     class: "about-footer",
@@ -102,6 +104,55 @@ pub fn AboutTab() -> Element {
                     p { "Copyright © 2025 lambdalisue" }
                 }
             }
+        }
+    }
+}
+
+#[component]
+fn ThemeLicenses() -> Element {
+    let document = use_memo(|| {
+        arto_markdown::render_to_html(
+            arto_page::theme_licenses(),
+            "theme-licenses.md",
+            &arto_markdown::RenderOptions::default(),
+        )
+        .expect("the bundled theme licences render")
+        .html
+    });
+    rsx! {
+        details {
+            class: "about-licenses",
+            summary { {t!("preferences.about.theme_licenses").to_string()} }
+            div { class: "markdown-body", dangerous_inner_html: "{document}" }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn about_shows_the_licence_of_every_editor_theme() {
+        let mut dom = VirtualDom::new(ThemeLicenses);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+
+        let document = arto_page::theme_licenses();
+        let notices: Vec<_> = document
+            .lines()
+            .filter(|line| line.starts_with("Copyright (c)"))
+            .collect();
+        assert!(!notices.is_empty());
+        for notice in notices {
+            let notice = html_escape::encode_text(notice);
+            assert!(html.contains(&*notice), "{notice} is not shown");
+        }
+        for theme in crate::config::ColorTheme::ALL
+            .iter()
+            .filter(|theme| !theme.is_github())
+        {
+            assert!(html.contains(theme.as_str()), "{}", theme.as_str());
         }
     }
 }

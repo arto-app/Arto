@@ -203,7 +203,7 @@ pub fn CopyImageButton(js_function: String, label: String) -> Element {
 /// Dispatch a theme-changed event to JavaScript.
 /// Call from a `use_effect` that watches the current_theme signal.
 pub fn use_theme_dispatch(current_theme: Signal<crate::theme::Theme>) {
-    // The renderer is told which GitHub theme to paint, not which mode, so
+    // The renderer is told which colour theme to paint, not which mode, so
     // the preference, the system appearance and the configured choice for
     // each mode all resolve here.
     let color_theme = crate::theme::use_color_theme(current_theme);

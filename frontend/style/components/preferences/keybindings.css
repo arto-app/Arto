@@ -433,7 +433,7 @@
 
 .binding-form-delete:hover {
   background: var(--error-color);
-  color: white;
+  color: var(--bg-color);
 }
 
 /* The preset in use, and how far the bindings are from it */

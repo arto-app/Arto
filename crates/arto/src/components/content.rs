@@ -4,16 +4,16 @@ mod file_error_view;
 mod file_viewer;
 mod gutter;
 mod preferences_view;
+#[cfg(test)]
+mod recovery_tests;
 mod search_handler;
 mod trace;
 mod welcome_view;
 
 use dioxus::prelude::*;
-use rust_i18n::t;
 
 use crate::scroll_anchor::ScrollAnchor;
 use crate::state::{AppState, DocumentContent};
-use file_error_view::FileErrorView;
 use file_viewer::FileViewer;
 use gutter::ContentsGutter;
 use welcome_view::WelcomeView;
@@ -32,11 +32,6 @@ pub use search_handler::use_search_handler;
 pub fn Content() -> Element {
     let state = use_context::<AppState>();
     let zoom_level = state.zoom_level;
-
-    // Memoize the document's content so unrelated writes to the state do not
-    // re-render Content and its children, which would disturb the scroll
-    // position.
-    let content = use_memo(move || state.document.read().content.clone());
 
     // Here rather than in the file viewer, which is gone by the time the
     // reader has left for a page with no Markdown on it.
@@ -85,20 +80,7 @@ pub fn Content() -> Element {
             div {
                 style: "{zoom_style}",
 
-                match content() {
-                    DocumentContent::File(location) => {
-                        rsx! { FileViewer { location } }
-                    },
-                    DocumentContent::FileError(location, error) => {
-                        let filename = crate::sources::name(&location)
-                            .unwrap_or_else(|| t!("content.unknown_file").to_string());
-                        let path = location.to_string();
-                        rsx! { FileErrorView { filename, path, reason: error } }
-                    },
-                    // A window with nothing open shows what there is to
-                    // read rather than explaining that nothing is open.
-                    _ => rsx! { WelcomeView {} },
-                }
+                OpenDocument {}
             }
         }
 
@@ -122,6 +104,27 @@ pub fn Content() -> Element {
         }
         }
     }
+}
+
+/// The document being read, or the welcome page when nothing is open.
+#[component]
+fn OpenDocument() -> Element {
+    let state = use_context::<AppState>();
+
+    // Memoize the document's content so unrelated writes to the state do not
+    // re-render the document, which would disturb the scroll position.
+    let content = use_memo(move || state.document.read().content.clone());
+
+    // One viewer for a document whether or not it could be read, so that what
+    // reads it again — its watch, a reload — outlives a failure.
+    let (location, unreadable) = match content() {
+        DocumentContent::File(location) => (location, None),
+        DocumentContent::FileError(location, reason) => (location, Some(reason)),
+        // A window with nothing open shows what there is to read rather than
+        // explaining that nothing is open.
+        DocumentContent::None => return rsx! { WelcomeView {} },
+    };
+    rsx! { FileViewer { location, unreadable } }
 }
 
 /// Ask the chrome set beside the page to measure itself again after a zoom.

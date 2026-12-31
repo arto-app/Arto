@@ -4,7 +4,7 @@ use rust_i18n::t;
 use super::ResetLine;
 use crate::config::ColorTheme;
 
-/// A radio group of GitHub's themes, each card showing the palette it selects.
+/// A radio group of the colour themes, each card showing the palette it selects.
 ///
 /// The swatch is not a picture of the theme, it is the theme: the card carries
 /// `data-theme`, so the same token block that would paint the whole app paints
@@ -13,8 +13,9 @@ use crate::config::ColorTheme;
 ///
 /// Only the themes matching this slot are shown at first. Picking a light
 /// theme for dark mode is allowed — GitHub allows it too — but it is a rare
-/// thing to want, and offering all nine at once buries the four or five that
-/// are actually being chosen between.
+/// thing to want, and offering every theme at once buries the ones that are
+/// actually being chosen between. GitHub's stand apart from the rest, since
+/// some of them are there for contrast and colour vision rather than taste.
 #[component]
 pub fn ThemePicker(
     name: String,
@@ -41,14 +42,10 @@ pub fn ThemePicker(
 
     rsx! {
         div {
-            class: "option-cards theme-cards",
-            for theme in matching {
-                ThemeCard { name: name.clone(), theme, selected, on_change }
-            }
+            class: "theme-groups",
+            ThemeGroups { name: name.clone(), themes: matching, selected, dark: dark_mode, on_change }
             if showing_others {
-                for theme in others {
-                    ThemeCard { name: name.clone(), theme, selected, on_change }
-                }
+                ThemeGroups { name, themes: others, selected, dark: !dark_mode, on_change }
             }
         }
         if !pinned_open {
@@ -76,6 +73,48 @@ pub fn ThemePicker(
                     on_change.call(shipped);
                 }
             },
+        }
+    }
+}
+
+/// The light or the dark themes, GitHub's first and the rest after them.
+#[component]
+fn ThemeGroups(
+    name: String,
+    themes: Vec<ColorTheme>,
+    selected: ColorTheme,
+    /// Whether these are the dark ones, which the headings say.
+    dark: bool,
+    on_change: EventHandler<ColorTheme>,
+) -> Element {
+    let (github, editor): (Vec<ColorTheme>, Vec<ColorTheme>) =
+        themes.into_iter().partition(|theme| theme.is_github());
+    let (github_title, editor_title) = if dark {
+        (
+            t!("preferences.controls.github_dark_themes").to_string(),
+            t!("preferences.controls.editor_dark_themes").to_string(),
+        )
+    } else {
+        (
+            t!("preferences.controls.github_light_themes").to_string(),
+            t!("preferences.controls.editor_light_themes").to_string(),
+        )
+    };
+
+    rsx! {
+        for (title, themes) in [(github_title, github), (editor_title, editor)] {
+            div {
+                class: "theme-group",
+                role: "group",
+                "aria-label": "{title}",
+                div { class: "theme-group-title", "{title}" }
+                div {
+                    class: "option-cards theme-cards",
+                    for theme in themes {
+                        ThemeCard { name: name.clone(), theme, selected, on_change }
+                    }
+                }
+            }
         }
     }
 }
@@ -124,7 +163,8 @@ fn ThemeCard(
 }
 
 /// The theme's name in the interface language. [`ColorTheme::label`] stays
-/// English because the CLI and the schema read it too.
+/// English because the CLI and the schema read it too. A theme that is not
+/// GitHub's goes by its own name in every language.
 fn theme_label(theme: ColorTheme) -> String {
     match theme {
         ColorTheme::Light => t!("preferences.themes.light"),
@@ -136,6 +176,7 @@ fn theme_label(theme: ColorTheme) -> String {
         ColorTheme::DarkHighContrast => t!("preferences.themes.dark_high_contrast"),
         ColorTheme::DarkColorblind => t!("preferences.themes.dark_colorblind"),
         ColorTheme::DarkTritanopia => t!("preferences.themes.dark_tritanopia"),
+        named => named.label().into(),
     }
     .to_string()
 }

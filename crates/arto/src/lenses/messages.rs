@@ -109,7 +109,25 @@ impl Translated for crate::builtin::Error {
     fn translated_in(&self, locale: &str) -> String {
         match self {
             Self::NotDownloaded => t!("builtin.not_downloaded", locale = locale).into_owned(),
-            Self::HostUnavailable => t!("builtin.host_unavailable", locale = locale).into_owned(),
+            Self::NoEngine => t!("builtin.no_engine", locale = locale).into_owned(),
+            Self::EngineUnavailable(reason) => t!(
+                "builtin.engine_unavailable",
+                locale = locale,
+                reason = reason
+            )
+            .into_owned(),
+            Self::EngineUnsupported(reason) => t!(
+                "builtin.engine_unsupported",
+                locale = locale,
+                reason = reason
+            )
+            .into_owned(),
+            Self::EngineLacks(crate::builtin::Ability::Translate) => {
+                t!("builtin.engine_lacks.translate", locale = locale).into_owned()
+            }
+            Self::EngineLacks(crate::builtin::Ability::Chat) => {
+                t!("builtin.engine_lacks.chat", locale = locale).into_owned()
+            }
             Self::Runtime(reason) => {
                 t!("builtin.failed", locale = locale, reason = reason).into_owned()
             }

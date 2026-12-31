@@ -6,9 +6,10 @@ is first needed, asks it for what the reader opens, and stops it when Arto
 quits. Arto shows the source as a tree in the panel, and reads its documents
 as it reads files, but never writes to it.
 
-An external driver owns everything about the service it speaks to, signing
-in included. Its credentials belong in its own credential store. The
-built-in Slite driver's credential handling is described in [Slite](slite.md).
+A driver owns everything about the service it speaks to, signing in included.
+There are two ways to use one. Released as an [extension](./extensions.md),
+it is added from Preferences and can have Arto keep a secret for it. Started
+by a command of the reader's own, it keeps its credentials itself.
 
 ## Connecting a custom driver
 
@@ -18,7 +19,7 @@ server do not implement it merely by using standard input and output.
 Obtain an Arto-compatible driver from its author or implement one using
 the reference below.
 
-In Preferences > Drivers, choose Custom driver and add it. Give the
+In Preferences > Drivers, choose Custom driver and add a source. Give the
 connection a name, then enter the executable's absolute path on the first
 line of Command and each argument on a separate following line. For a
 driver that accepts a profile argument, this might be:
@@ -37,7 +38,7 @@ executable and the script's absolute path as its first argument.
 
 Driver settings accepts any JSON value, passed unchanged in the first
 `initialize` request. The driver author defines its fields; Arto has no
-universal service URL or API key field for external drivers. For example,
+universal service URL or API key field for custom drivers. For example,
 `{"workspace": "example"}` is useful only if that driver accepts a
 `workspace` setting. Leave `null` if no settings are needed. Settings are
 stored in `config.json`, not the system credential store.
@@ -131,7 +132,8 @@ refused with error `-32002`.
 
 An `initialize` naming a protocol version the driver does not speak is
 refused, with error `-32600`. `settings` is what the reader wrote for this
-mount in Arto's configuration, passed through untouched. The answer is the
+mount in Arto's configuration, passed through untouched, with the secret of
+an [extension](./extensions.md#secrets) added to it. The answer is the
 top of the source, which the panel shows as the mount's own row, and what the
 driver can do beyond the methods every driver answers:
 
@@ -162,6 +164,19 @@ the source shows them: `{"entries": [ … ]}`.
 — its owner, its review state, its columns in a table — goes in a YAML
 frontmatter block at the top, which Arto shows as a table above the
 document.
+
+A page with pages under it can link to them after its text. Arto draws the
+links as a row of compact labels when they are in an element of the class
+`source-children`:
+
+```html
+<nav class="source-children">
+<a href="Setup.md">Setup</a>
+<span class="source-child-link">A page that cannot be opened</span>
+</nav>
+```
+
+`source-child-link` gives the same look to an entry that is not a link.
 
 ### `source/resolve`
 

@@ -2,7 +2,7 @@
 //!
 //! The preference itself (`Theme`) is a configuration type and lives in
 //! arto-config; this module turns `Auto` into light or dark, answers that
-//! mode with the GitHub theme configured for it, and reports the system
+//! mode with the colour theme configured for it, and reports the system
 //! appearance to the components that follow it.
 
 use dioxus::desktop::tao::event::{Event as TaoEvent, WindowEvent};
@@ -15,7 +15,7 @@ pub use crate::config::{ColorTheme, Theme};
 
 /// A [`Theme`] with `Auto` already resolved: light mode or dark mode.
 ///
-/// Which of GitHub's themes each mode paints is a separate choice, made in
+/// Which colour theme each mode paints is a separate choice, made in
 /// the configuration and applied by [`resolve_color_theme`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ResolvedTheme {

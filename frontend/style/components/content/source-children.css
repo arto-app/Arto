@@ -1,0 +1,36 @@
+/* The documents under one in a mounted source, as its driver writes them
+   after the body (see docs/spec/drivers.md). */
+.markdown-body .source-children {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+/* The renderer replaces document anchors with .md-link spans. */
+.markdown-body .source-children > a,
+.markdown-body .source-children > .md-link,
+.markdown-body .source-child-link {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 5px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--link-color);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.markdown-body .source-children > :is(a, .md-link):hover {
+  background: var(--hover-bg);
+  text-decoration: underline;
+}
+
+.markdown-body .source-children > :is(a, .md-link):focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}

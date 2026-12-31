@@ -9,6 +9,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use thiserror::Error;
 use tokio::sync::mpsc::{self, Receiver, Sender, UnboundedReceiver, UnboundedSender};
+use tokio::sync::oneshot;
 
 #[derive(Debug, Error)]
 pub enum WatcherError {
@@ -28,6 +29,7 @@ enum FileWatcherCommand {
     Release(PathBuf),
     WatchDirectoryNonRecursive(PathBuf, Sender<Vec<PathBuf>>),
     ReleaseDirectoryNonRecursive(PathBuf),
+    Settled(oneshot::Sender<()>),
 }
 
 type Senders<T> = HashMap<PathBuf, Vec<Sender<T>>>;
@@ -145,6 +147,10 @@ fn apply(watchers: &mut Watchers, command: FileWatcherCommand) -> Option<Action>
         FileWatcherCommand::ReleaseDirectoryNonRecursive(path) => {
             prune(&mut watchers.directories, &path).then_some(Action::Stop(path, "directory"))
         }
+        FileWatcherCommand::Settled(tx) => {
+            let _ = tx.send(());
+            None
+        }
     }
 }
 
@@ -224,6 +230,21 @@ impl FileWatcher {
             FileWatcherCommand::WatchDirectoryNonRecursive,
             FileWatcherCommand::ReleaseDirectoryNonRecursive,
         )
+    }
+
+    /// Wait until every watch asked for so far has started. One is only
+    /// asked for by [`FileWatcher::watch`], and what changes before it
+    /// starts is not told.
+    pub async fn settled(&self) {
+        let (tx, rx) = oneshot::channel();
+        // Either fails only once the watcher thread has gone.
+        if self
+            .command_tx
+            .send(FileWatcherCommand::Settled(tx))
+            .is_ok()
+        {
+            let _ = rx.await;
+        }
     }
 
     fn register<T>(

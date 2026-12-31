@@ -149,6 +149,110 @@ describe("captureViewport", () => {
   });
 });
 
+describe("what a capture reads of the page's SVGs", () => {
+  const SVG = "http://www.w3.org/2000/svg";
+
+  function svgIn(parent: Element): SVGElement {
+    const svg = document.createElementNS(SVG, "svg");
+    svg.append(document.createElementNS(SVG, "path"));
+    parent.append(svg);
+    return svg;
+  }
+
+  /** The styles html2canvas would copy, element by element, as it clones. */
+  function readingHtml2Canvas() {
+    const copied = new Map<Element, string[]>();
+    provideHtml2Canvas(async () => {
+      for (const element of document.querySelectorAll("*")) {
+        const style = window.getComputedStyle(element);
+        copied.set(
+          element,
+          Array.from({ length: style.length }, (_, i) => style.item(i)),
+        );
+      }
+      return canvasOf(1, 1);
+    });
+    return copied;
+  }
+
+  function placeAt(element: Element, top: number, height: number): void {
+    element.getBoundingClientRect = () => new DOMRect(0, top, 100, height);
+  }
+
+  test("a drawing inside the block keeps its whole style but the custom properties", async () => {
+    const [block] = documentOf([["div", "1:1-2:1"]]);
+    const svg = svgIn(block);
+    const drawn = [svg, svg.firstElementChild!];
+    for (const element of drawn) {
+      element.setAttribute("style", "--page-color: red; text-shadow: 1px 1px blue");
+    }
+    const copied = readingHtml2Canvas();
+
+    await capture.captureLine(1);
+
+    for (const element of drawn) {
+      const names = Array.from(window.getComputedStyle(element));
+      expect(names).toEqual(expect.arrayContaining(["--page-color", "text-shadow"]));
+      expect(copied.get(element)).toEqual(names.filter((name) => !name.startsWith("--")));
+    }
+  });
+
+  test("drawings outside the block are not copied: icons, other diagrams", async () => {
+    const [, other] = documentOf([
+      ["div", "1:1-2:1"],
+      ["div", "4:1-5:1"],
+    ]);
+    const icon = svgIn(document.body);
+    const diagram = svgIn(other);
+    const copied = readingHtml2Canvas();
+
+    await capture.captureLine(1);
+
+    for (const svg of [icon, diagram]) {
+      expect(copied.get(svg)).toEqual([]);
+      expect(copied.get(svg.firstElementChild!)).toEqual([]);
+    }
+  });
+
+  test("a picture of the view copies only the drawings in view", async () => {
+    const [above, seen, below] = documentOf([
+      ["div", "1:1-1:1"],
+      ["div", "2:1-2:1"],
+      ["div", "3:1-3:1"],
+    ]);
+    placeAt(document.querySelector(".content")!, 0, 600);
+    const svgs = [above, seen, below].map(svgIn);
+    placeAt(svgs[0], -300, 200);
+    placeAt(svgs[1], 500, 200);
+    placeAt(svgs[2], 700, 200);
+    const copied = readingHtml2Canvas();
+
+    await capture.captureViewport();
+
+    expect(svgs.map((svg) => copied.get(svg)!.length > 0)).toEqual([false, true, false]);
+    expect(svgs.map((svg) => copied.get(svg.firstElementChild!)!.length > 0)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  test("the page reads its own styles again afterwards, even when the drawing failed", async () => {
+    documentOf([["p", "1:1-1:5"]]);
+    const own = window.getComputedStyle;
+
+    fakeHtml2Canvas();
+    await capture.captureLine(1);
+    expect(window.getComputedStyle).toBe(own);
+
+    provideHtml2Canvas(() => {
+      throw new Error("no canvas");
+    });
+    await expect(capture.captureLine(1)).rejects.toThrow("no canvas");
+    expect(window.getComputedStyle).toBe(own);
+  });
+});
+
 describe("scaleFor", () => {
   test("follows the screen up to twice", () => {
     expect(capture.scaleFor(100, 100, 1)).toBe(1);

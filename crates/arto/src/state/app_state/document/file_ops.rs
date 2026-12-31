@@ -1,6 +1,6 @@
 //! Opening a document, and the one errand that is not a document.
 
-use crate::state::AppState;
+use crate::state::{AppState, DocumentContent};
 use arto_types::Location;
 use dioxus::prelude::*;
 
@@ -9,7 +9,8 @@ impl AppState {
     ///
     /// Opening the document already on screen is not a move, so it does
     /// nothing beyond noting the visit: the window would otherwise gain a
-    /// history entry for standing still.
+    /// history entry for standing still. One that could not be read is read
+    /// again, though.
     ///
     /// A document that has been read before opens where the reader had got
     /// to. Coming back to a long document at the top of it is being made to
@@ -23,18 +24,27 @@ impl AppState {
         // the one on screen?" compares strings.
         let location = crate::sources::true_location(&location.into());
         self.reveal_in_roots(&location);
-        if self.current_location().as_ref() != Some(&location) {
-            self.keep_reading_position();
-            let resume = crate::visits::position(&location).filter(|anchor| !anchor.is_top());
-            self.pending_scroll_anchor.set(resume);
-            self.update_document(|document| document.navigate_to(location.clone()));
-        }
+        self.show_document(&location);
         // Recorded once the window is already showing it. Every window on the
         // history reads it against the document on screen — the trace leaves
         // out what is being read, the palette starts on the one before it —
         // so announcing the visit first would redraw them all around a
         // document that is not the current one yet.
         self.record_visit(location);
+    }
+
+    /// Put the document at `location` on screen, unless it is there already.
+    /// One that is there but could not be read is read again: that is all
+    /// opening it can mean.
+    pub(crate) fn show_document(&mut self, location: &Location) {
+        if self.current_location().as_ref() != Some(location) {
+            self.keep_reading_position();
+            let resume = crate::visits::position(location).filter(|anchor| !anchor.is_top());
+            self.pending_scroll_anchor.set(resume);
+            self.update_document(|document| document.navigate_to(location.clone()));
+        } else if matches!(self.document.peek().content, DocumentContent::FileError(..)) {
+            self.reload_document_afresh();
+        }
     }
 
     /// Note a visit, and tell this window's own lists in the same breath.

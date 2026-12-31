@@ -1,0 +1,29 @@
+[package]
+name = "arto-engine"
+description = "The protocol an engine speaks to run the models of Arto's Built-in lenses: its messages and a client for Arto's side"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords = ["arto", "engine", "json-rpc"]
+categories = ["network-programming"]
+# Part of the app, not a library others build on: only the renderer,
+# released from arto-app/arto-markdown, is published. An engine takes this
+# crate from the repository, as the Slite driver takes arto-driver.
+publish = false
+
+[dependencies]
+# The framing and the envelope are the socket protocol's: an engine speaks
+# what Arto already speaks to its drivers, so neither is written twice.
+arto-lsp.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1.52.3", features = ["sync", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { version = "1.52.3", features = ["macros", "rt", "sync", "time"] }

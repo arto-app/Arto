@@ -23,8 +23,9 @@ server or an editor in the way.
   to the file.
 - **Offline by default.** Everything the renderer needs is compiled into the
   binary. Nothing leaves the machine unless the document names it by URL,
-  the reader opens a lens they configured, or the reader reads a source they
-  mounted.
+  the reader opens a lens they configured, the reader reads a source they
+  mounted, or the reader looks for, adds or checks for updates to an
+  extension.
 - **Out of the way.** One document to a window, a panel that comes and goes,
   and every keystroke rebindable.
 
@@ -32,8 +33,9 @@ server or an editor in the way.
 
 Most documents are files on disk. Some of what a reader reads all day lives
 in a service instead — a team's knowledge base, a wiki — and is Markdown in
-all but where it is kept. A reader can mount such a source, and a driver
-brings its documents into Arto, to be read the way a file is read. Such a
+all but where it is kept. A reader can mount such a source, and a driver they
+added for the service brings its documents into Arto, to be read the way a
+file is read. Such a
 document is read only: Arto never writes to the source.
 
 ## What it does not do

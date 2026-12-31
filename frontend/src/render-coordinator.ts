@@ -82,6 +82,8 @@ class RenderCoordinator {
   }
   #hasPendingMutations = false;
   #pendingMutationRetries = 0;
+  /** What the documents held when the last batch render took them up. */
+  #takenUp = new WeakSet<Node>();
   #renderCompleteCallbacks: Array<() => void> = [];
   #observer: MutationObserver | null = null;
   /**
@@ -315,6 +317,9 @@ class RenderCoordinator {
       return;
     }
 
+    this.#takenUp = new WeakSet(
+      Array.from(markdownBodies).flatMap((body) => Array.from(body.childNodes)),
+    );
     this.#batchDepth++;
     try {
       await Promise.all(
@@ -345,6 +350,23 @@ class RenderCoordinator {
     }
   }
 
+  /**
+   * Whether a document on the page shares nothing with what the last batch
+   * render took up. Dropping a render then would leave the reader a document
+   * nothing has been drawn in, with no later change to put it right.
+   *
+   * Told by what is there rather than by the mutations: a renderer adds to a
+   * document and draws inside its blocks, and only a document put in place of
+   * another leaves none of the blocks that were there.
+   */
+  #documentReplaced(): boolean {
+    return Array.from(document.querySelectorAll(PAGE_BODIES)).some(
+      (body) =>
+        body.hasChildNodes() &&
+        !Array.from(body.childNodes).some((node) => this.#takenUp.has(node)),
+    );
+  }
+
   #processPendingMutations(): void {
     if (!this.#hasPendingMutations) {
       this.#pendingMutationRetries = 0;
@@ -355,6 +377,11 @@ class RenderCoordinator {
     this.#pendingMutationRetries++;
 
     if (this.#pendingMutationRetries > RenderCoordinator.#MAX_PENDING_RETRIES) {
+      if (this.#documentReplaced()) {
+        this.#pendingMutationRetries = 0;
+        this.scheduleRender();
+        return;
+      }
       console.warn(
         `RenderCoordinator: Max pending mutation retries (${RenderCoordinator.#MAX_PENDING_RETRIES}) reached, breaking potential loop`,
       );

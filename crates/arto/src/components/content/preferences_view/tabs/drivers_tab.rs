@@ -1,19 +1,35 @@
-use crate::config::{unused_mount_id, BuiltinDriver, Config, Mount};
+use crate::config::{unused_mount_id, Config, Mount};
+use arto_extension::{Installed, Kind, Secret};
 use dioxus::prelude::*;
 use rust_i18n::t;
 
-fn new_mount(mounts: &[Mount], driver: Option<BuiltinDriver>) -> Mount {
-    let (base, label) = match driver {
-        Some(BuiltinDriver::Slite) => ("slite", "Slite".to_string()),
+pub(crate) mod extensions;
+
+use extensions::{Extensions, Finder};
+
+const CUSTOM: &str = "";
+
+fn new_mount(mounts: &[Mount], extension: Option<&Installed>) -> Mount {
+    let (base, label) = match extension {
+        Some(extension) => (
+            extension.manifest.id.as_str(),
+            extension.manifest.name.clone(),
+        ),
         None => ("source", t!("preferences.drivers.custom").to_string()),
     };
     Mount {
         id: unused_mount_id(mounts, base),
         label,
-        driver,
+        driver: extension.map(|extension| extension.manifest.id.clone()),
         command: Vec::new(),
         settings: serde_json::Value::Null,
     }
+}
+
+fn find<'a>(installed: &'a [Installed], id: &str) -> Option<&'a Installed> {
+    installed
+        .iter()
+        .find(|extension| extension.manifest.id == id)
 }
 
 fn edit(mut config: Signal<Config>, id: &str, change: impl FnOnce(&mut Mount)) {
@@ -28,40 +44,73 @@ fn edit(mut config: Signal<Config>, id: &str, change: impl FnOnce(&mut Mount)) {
 }
 
 #[component]
-pub fn DriversTab(mut config: Signal<Config>) -> Element {
-    let mut selected = use_signal(|| "slite".to_string());
+pub fn DriversTab(config: Signal<Config>) -> Element {
+    let installed = use_signal(|| crate::extensions::store().installed());
+    rsx! { DriversPane { config, installed } }
+}
+
+#[component]
+fn DriversPane(mut config: Signal<Config>, installed: Signal<Vec<Installed>>) -> Element {
+    let mut chosen = use_signal(|| None::<String>);
     let mut opened = use_signal(|| None::<String>);
+    let drivers = use_memo(move || {
+        installed
+            .read()
+            .iter()
+            .filter(|extension| extension.manifest.kind == Kind::Driver)
+            .cloned()
+            .collect::<Vec<_>>()
+    });
+    // What the reader picked, as long as it is there to pick.
+    let selected = use_memo(move || {
+        let drivers = drivers.read();
+        chosen()
+            .filter(|id| id == CUSTOM || find(&drivers, id).is_some())
+            .or_else(|| drivers.first().map(|driver| driver.manifest.id.clone()))
+            .unwrap_or_else(|| CUSTOM.to_string())
+    });
     rsx! {
         div { class: "preferences-pane",
             p { class: "preference-lede", {t!("preferences.drivers.lede").to_string()} }
+            h3 { class: "preference-section-title", {t!("preferences.drivers.sources").to_string()} }
             if config.read().mounts.is_empty() {
                 p { class: "preference-description lens-empty", {t!("preferences.drivers.empty").to_string()} }
             }
             for mount in config.read().mounts.clone() {
-                DriverCard { key: "{mount.id}", config, mount, opened }
+                DriverCard { key: "{mount.id}", config, installed, mount, opened }
             }
             div { class: "lens-add-line",
                 select {
                     class: "preference-select",
                     "aria-label": t!("preferences.drivers.kind").to_string(),
-                    value: "{selected}",
-                    onchange: move |event| selected.set(event.value()),
-                    option { value: "slite", {t!("preferences.drivers.slite").to_string()} }
-                    option { value: "custom", {t!("preferences.drivers.custom").to_string()} }
+                    onchange: move |event| chosen.set(Some(event.value())),
+                    for driver in drivers() {
+                        option { key: "{driver.manifest.id}",
+                            value: "{driver.manifest.id}",
+                            selected: selected() == driver.manifest.id,
+                            "{driver.manifest.name}"
+                        }
+                    }
+                    option { value: CUSTOM, selected: selected() == CUSTOM,
+                        {t!("preferences.drivers.custom").to_string()}
+                    }
                 }
                 button { class: "lens-button",
                     onclick: move |_| {
-                        let driver = (selected() == "slite").then_some(BuiltinDriver::Slite);
-                        let mount = new_mount(&config.read().mounts, driver);
+                        let mount = new_mount(
+                            &config.read().mounts,
+                            find(&drivers.read(), &selected()),
+                        );
                         opened.set(Some(mount.id.clone()));
                         config.write().mounts.push(mount);
                     },
                     {t!("preferences.drivers.add").to_string()}
                 }
             }
-            if selected() == "custom" {
+            if selected() == CUSTOM {
                 p { class: "preference-description", {t!("preferences.drivers.custom_intro").to_string()} }
             }
+            Extensions { config, installed }
         }
     }
 }
@@ -69,6 +118,7 @@ pub fn DriversTab(mut config: Signal<Config>) -> Element {
 #[component]
 fn DriverCard(
     mut config: Signal<Config>,
+    installed: Signal<Vec<Installed>>,
     mount: ReadSignal<Mount>,
     mut opened: Signal<Option<String>>,
 ) -> Element {
@@ -79,10 +129,23 @@ fn DriverCard(
     let mut removing_error = use_signal(|| None::<String>);
     let is_open = opened().as_ref() == Some(&id());
     let definition = mount();
-    let builtin = definition.driver.is_some();
+    let driver = definition.driver.clone();
+    let extension = driver
+        .as_ref()
+        .and_then(|id| find(&installed.read(), id).cloned());
+    let secret = extension
+        .as_ref()
+        .and_then(|extension| extension.manifest.secret.clone());
+    let kind = match (&extension, &driver) {
+        (Some(extension), _) => extension.manifest.name.clone(),
+        (None, Some(id)) => id.clone(),
+        (None, None) => t!("preferences.drivers.custom").to_string(),
+    };
     let current = config.read().mounts.clone();
     let (usable, problems) = crate::config::usable_mounts(&current);
     let usable = usable.iter().any(|mount| mount.id == id());
+    let missing = driver.filter(|_| usable && extension.is_none());
+    let can_check = usable && missing.is_none();
     let problem = (!usable).then(|| {
         problems
             .iter()
@@ -103,10 +166,7 @@ fn DriverCard(
                 button { class: "lens-card-summary", "aria-expanded": is_open, disabled: busy(),
                     onclick: move |_| opened.set(if is_open { None } else { Some(id()) }),
                     span { class: "lens-card-label", "{definition.label}" }
-                    span { class: "lens-card-meta",
-                        if builtin { {t!("preferences.drivers.slite").to_string()} }
-                        else { {t!("preferences.drivers.custom").to_string()} }
-                    }
+                    span { class: "lens-card-meta", "{kind}" }
                 }
                 div { class: "lens-card-actions",
                     if confirming() {
@@ -144,6 +204,18 @@ fn DriverCard(
             if let Some(problem) = problem {
                 p { class: "lens-card-problem", "{problem}" }
             }
+            if let Some(driver) = missing {
+                div { class: "extension-missing",
+                    p { class: "lens-field-hint lens-field-error",
+                        {t!("preferences.drivers.missing", id = driver).to_string()}
+                    }
+                    if let Some(repository) = crate::extensions::successor(&driver) {
+                        Finder { config, installed, repository: repository.to_string() }
+                    } else {
+                        p { class: "lens-field-hint", {t!("preferences.drivers.missing_hint").to_string()} }
+                    }
+                }
+            }
             if let Some(error) = removing_error() {
                 p { class: "lens-card-problem", "{error}" }
             }
@@ -155,17 +227,22 @@ fn DriverCard(
                             oninput: move |event| edit(config, &id(), |mount| mount.label = event.value()),
                         }
                     }
-                    if builtin {
+                    if let Some(secret) = secret {
                         DriverCredentials {
-                            id: id(), disabled: busy(),
+                            id: id(), secret, disabled: busy(),
                             on_busy: move |value| busy.set(value),
                             on_change: move |_| result.set(None),
                         }
-                    } else {
-                        ExternalSettings { config, mount }
+                    }
+                    if mount().driver.is_none() {
+                        DriverCommand { config, mount }
+                    }
+                    DriverSettings { config, mount }
+                    if mount().driver.is_none() {
+                        ProtocolReference {}
                     }
                     div { class: "lens-key-line",
-                        button { class: "lens-button", disabled: busy() || !usable,
+                        button { class: "lens-button", disabled: busy() || !can_check,
                             onclick: move |_| {
                                 let definition = mount();
                                 busy.set(true);
@@ -197,6 +274,7 @@ fn DriverCard(
 #[component]
 fn DriverCredentials(
     id: ReadSignal<String>,
+    secret: Secret,
     disabled: bool,
     on_busy: EventHandler<bool>,
     on_change: EventHandler<()>,
@@ -227,14 +305,20 @@ fn DriverCredentials(
             Err(error) => failure.set(Some(error)),
         }
     };
+    let locale = rust_i18n::locale();
+    let label = secret.label.get(&*locale).to_string();
+    let hint = secret.hint.map(|hint| hint.get(&*locale).to_string());
     rsx! {
         div { class: "lens-field",
             label { class: "lens-field",
-                span { class: "lens-field-label", {t!("preferences.drivers.key").to_string()} }
+                span { class: "lens-field-label", "{label}" }
                 input { class: "lens-input", r#type: "password", autocomplete: "new-password",
                     value: "{draft}", disabled: disabled || busy(),
                     oninput: move |event| draft.set(event.value()),
                 }
+            }
+            if let Some(hint) = hint {
+                span { class: "lens-field-hint", "{hint}" }
             }
             span { class: "lens-field-hint", {t!("preferences.drivers.key_hint").to_string()} }
             if has_key {
@@ -269,40 +353,14 @@ fn DriverCredentials(
 }
 
 #[component]
-fn ExternalSettings(config: Signal<Config>, mount: ReadSignal<Mount>) -> Element {
-    let reference = use_memo(|| {
-        arto_markdown::render_to_html(
-            include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../docs/spec/drivers.md"
-            )),
-            "drivers.md",
-            &arto_markdown::RenderOptions::default(),
-        )
-        .expect("the bundled driver reference renders")
-        .html
-    });
+fn DriverCommand(config: Signal<Config>, mount: ReadSignal<Mount>) -> Element {
     let id = use_signal(|| mount.peek().id.clone());
     let mut command = use_signal(|| mount.peek().command.join("\n"));
-    let mut settings =
-        use_signal(|| serde_json::to_string_pretty(&mount.peek().settings).unwrap_or_default());
-    let mut error = use_signal(|| None::<String>);
     let command_value = use_memo(move || mount().command);
-    let settings_value = use_memo(move || mount().settings);
     use_effect(move || {
         let current_command = command_value();
         if arguments(&command.peek()) != current_command {
             command.set(current_command.join("\n"));
-        }
-    });
-    use_effect(move || {
-        let current_settings = settings_value();
-        if serde_json::from_str::<serde_json::Value>(&settings.peek())
-            .ok()
-            .as_ref()
-            != Some(&current_settings)
-        {
-            settings.set(serde_json::to_string_pretty(&current_settings).unwrap_or_default());
         }
     });
     rsx! {
@@ -327,6 +385,27 @@ fn ExternalSettings(config: Signal<Config>, mount: ReadSignal<Mount>) -> Element
             }
             span { class: "lens-field-hint", {t!("preferences.drivers.command_hint").to_string()} }
         }
+    }
+}
+
+#[component]
+fn DriverSettings(config: Signal<Config>, mount: ReadSignal<Mount>) -> Element {
+    let id = use_signal(|| mount.peek().id.clone());
+    let mut settings =
+        use_signal(|| serde_json::to_string_pretty(&mount.peek().settings).unwrap_or_default());
+    let mut error = use_signal(|| None::<String>);
+    let settings_value = use_memo(move || mount().settings);
+    use_effect(move || {
+        let current_settings = settings_value();
+        if serde_json::from_str::<serde_json::Value>(&settings.peek())
+            .ok()
+            .as_ref()
+            != Some(&current_settings)
+        {
+            settings.set(serde_json::to_string_pretty(&current_settings).unwrap_or_default());
+        }
+    });
+    rsx! {
         label { class: "lens-field",
             span { class: "lens-field-label", {t!("preferences.drivers.settings").to_string()} }
             textarea { class: "lens-input monospace", rows: "5", value: "{settings}", spellcheck: false,
@@ -344,6 +423,25 @@ fn ExternalSettings(config: Signal<Config>, mount: ReadSignal<Mount>) -> Element
         if let Some(error) = error() {
             span { role: "alert", class: "lens-field-hint lens-field-error", "{error}" }
         }
+    }
+}
+
+/// What a driver has to do, for whoever writes one.
+#[component]
+fn ProtocolReference() -> Element {
+    let reference = use_memo(|| {
+        arto_markdown::render_to_html(
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../docs/spec/drivers.md"
+            )),
+            "drivers.md",
+            &arto_markdown::RenderOptions::default(),
+        )
+        .expect("the bundled driver reference renders")
+        .html
+    });
+    rsx! {
         details { class: "lens-message",
             summary { {t!("preferences.drivers.protocol").to_string()} }
             p { class: "lens-field-hint", {t!("preferences.drivers.protocol_hint").to_string()} }
@@ -375,6 +473,9 @@ fn mount_problem(problem: &crate::config::MountError, id: &str) -> Option<String
         MountError::NoCommand(at) if at == id => {
             t!("preferences.drivers.problems.command").to_string()
         }
+        MountError::InvalidDriver(at) if at == id => {
+            t!("preferences.drivers.problems.driver").to_string()
+        }
         MountError::DriverAndCommand(at) if at == id => {
             t!("preferences.drivers.problems.both").to_string()
         }
@@ -385,46 +486,120 @@ fn mount_problem(problem: &crate::config::MountError, id: &str) -> Option<String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::extensions::fake;
+    use arto_extension::Store;
+
+    fn wiki() -> Installed {
+        let dir = tempfile::tempdir().unwrap();
+        fake::install(&Store::new(dir.path()), "wiki", true, b"program")
+    }
+
+    fn render(app: fn() -> Element) -> String {
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+
+    fn mounted_on(driver: &str) -> Config {
+        let mut config = Config::default();
+        config.mounts.push(Mount {
+            driver: Some(driver.to_string()),
+            command: Vec::new(),
+            ..crate::mounts::fake::mount("team")
+        });
+        config
+    }
 
     #[test]
-    fn adding_slite_needs_no_executable_or_secret_in_configuration() {
+    fn a_source_of_an_extension_names_it_and_holds_no_command_or_secret() {
+        let wiki = wiki();
         let mut config = Config::default();
-        config
-            .mounts
-            .push(new_mount(&config.mounts, Some(BuiltinDriver::Slite)));
-        let second = new_mount(&config.mounts, Some(BuiltinDriver::Slite));
-        assert_eq!(second.id, "slite-2");
-        assert_eq!(second.driver, Some(BuiltinDriver::Slite));
+        config.mounts.push(new_mount(&config.mounts, Some(&wiki)));
+        let second = new_mount(&config.mounts, Some(&wiki));
+        assert_eq!(second.id, "wiki-2");
+        assert_eq!(second.driver.as_deref(), Some("wiki"));
         assert!(second.command.is_empty());
         assert!(second.settings.is_null());
         assert!(crate::config::usable_mounts(&[second]).1.is_empty());
     }
 
     #[test]
-    fn drivers_can_be_added_from_an_empty_preferences_page() {
-        fn app() -> Element {
+    fn no_service_is_offered_until_its_extension_is_added() {
+        let html = render(|| {
             let config = use_signal(Config::default);
-            rsx! { DriversTab { config } }
-        }
-        let mut dom = VirtualDom::new(app);
-        dom.rebuild_in_place();
-        let html = dioxus_ssr::render(&dom);
-        assert!(html.contains("Slite driver"), "{html}");
-        assert!(html.contains("value=\"slite\""), "{html}");
-        assert!(html.contains("value=\"custom\""), "{html}");
-        assert!(!html.contains("type=\"password\""));
+            let installed = use_signal(Vec::new);
+            rsx! { DriversPane { config, installed } }
+        });
+        assert!(!html.to_lowercase().contains("slite"), "{html}");
+        assert_eq!(html.matches("<option").count(), 1, "{html}");
+
+        let html = render(|| {
+            let config = use_signal(Config::default);
+            let installed = use_signal(|| vec![wiki()]);
+            rsx! { DriversPane { config, installed } }
+        });
+        assert!(html.contains("value=\"wiki\""), "{html}");
+        assert_eq!(html.matches("<option").count(), 2, "{html}");
+    }
+
+    #[test]
+    fn an_engine_is_not_offered_as_a_source() {
+        let html = render(|| {
+            let config = use_signal(Config::default);
+            let installed = use_signal(|| {
+                let dir = tempfile::tempdir().unwrap();
+                vec![
+                    fake::install_engine(&Store::new(dir.path()), "llama", b"program"),
+                    wiki(),
+                ]
+            });
+            rsx! { DriversPane { config, installed } }
+        });
+        assert!(!html.contains("value=\"llama\""), "{html}");
+        assert!(html.contains("value=\"wiki\" selected=true"), "{html}");
+    }
+
+    #[test]
+    fn a_source_left_from_the_included_slite_driver_is_led_to_its_extension() {
+        let html = render(|| {
+            let config = use_signal(|| mounted_on("slite"));
+            let installed = use_signal(Vec::new);
+            rsx! { DriversPane { config, installed } }
+        });
+        assert!(
+            html.contains("Add from arto-app/arto-driver-slite"),
+            "{html}"
+        );
+
+        let html = render(|| {
+            let config = use_signal(|| mounted_on("wiki"));
+            let installed = use_signal(Vec::new);
+            rsx! { DriversPane { config, installed } }
+        });
+        assert!(html.contains("is not installed"), "{html}");
+        assert!(!html.contains("arto-app/arto-driver-slite"), "{html}");
+    }
+
+    #[test]
+    fn a_source_whose_extension_is_installed_asks_for_nothing_more() {
+        let html = render(|| {
+            let config = use_signal(|| mounted_on("wiki"));
+            let installed = use_signal(|| vec![wiki()]);
+            rsx! { DriversPane { config, installed } }
+        });
+        assert!(!html.contains("is not installed"), "{html}");
     }
 
     #[test]
     fn custom_driver_help_explains_setup_and_includes_the_offline_protocol_reference() {
-        fn app() -> Element {
+        let html = render(|| {
             let config = use_signal(Config::default);
             let mount = use_signal(|| new_mount(&[], None));
-            rsx! { ExternalSettings { config, mount } }
-        }
-        let mut dom = VirtualDom::new(app);
-        dom.rebuild_in_place();
-        let html = dioxus_ssr::render(&dom);
+            rsx! {
+                DriverCommand { config, mount }
+                ProtocolReference {}
+            }
+        });
         assert!(html.contains("/absolute/path/to/my-driver"), "{html}");
         assert!(html.contains("Content-Length"), "{html}");
         assert!(html.contains("source/resolve"), "{html}");

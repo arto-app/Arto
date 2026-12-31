@@ -33,13 +33,14 @@ saved again in a shape it can read.
 | `language` | The language of Arto's own words — [Interface language](#interface-language) |
 | `fileOpen` | Which window a file handed to Arto opens in — [Opening files](#opening-files) |
 | `directory` | Where the file explorer starts — [Opening files](#opening-files) |
-| `theme` | Light, dark and which of GitHub's themes — [Theme](#theme) |
+| `theme` | Light, dark and which colour themes — [Theme](#theme) |
 | `markdown` | What the renderer reads out of the Markdown — [Markdown](#markdown) |
 | `typography` | How the text is set — [Typography](#typography) |
 | `reading` | Reading time and the marks of what changed — [Reading](#reading) |
 | `sidebar` | The panel and the margin trace — [Panel](#panel) |
 | `windowPosition`, `windowSize`, `zoom` | Where a window opens, how large, at what zoom — [Windows](#windows) |
 | `lenses` | What a document can be looked at through — [Lenses](./lenses.md) |
+| `builtin` | Where the Built-in lenses run their models — [Built-in lenses](#built-in-lenses) |
 | `mounts` | Sources of documents other than the disk — [Mounts](#mounts) |
 
 ## Startup and new windows
@@ -102,13 +103,32 @@ starts with the places, Duplicate Window brings this window's folders too.
 | Key | What it sets | Default |
 | --- | --- | --- |
 | `defaultTheme` | `auto`, `light` or `dark`; `auto` follows the system | `auto` |
-| `lightTheme` | The GitHub theme painted in light mode | `light` |
-| `darkTheme` | The GitHub theme painted in dark mode | `dark` |
+| `lightTheme` | The colour theme painted in light mode | `light` |
+| `darkTheme` | The colour theme painted in dark mode | `dark` |
 | `onStartup`, `onNewWindow` | See [Startup and new windows](#startup-and-new-windows) | `default` |
 
-The GitHub themes are `light`, `light_high_contrast`, `light_colorblind` and
-`light_tritanopia` for light mode, and `dark`, `dark_dimmed`,
-`dark_high_contrast`, `dark_colorblind` and `dark_tritanopia` for dark mode.
+The themes, each valid in either mode:
+
+| | Light | Dark |
+| --- | --- | --- |
+| GitHub | `light`, `light_high_contrast`, `light_colorblind`, `light_tritanopia` | `dark`, `dark_dimmed`, `dark_high_contrast`, `dark_colorblind`, `dark_tritanopia` |
+| Nightfox | `light_dayfox`, `light_dawnfox` | `dark_nightfox`, `dark_duskfox`, `dark_nordfox`, `dark_terafox`, `dark_carbonfox` |
+| Tokyo Night | `light_tokyonight_day` | `dark_tokyonight` |
+| Catppuccin | `light_catppuccin_latte` | `dark_catppuccin_mocha` |
+| Gruvbox | `light_gruvbox` | `dark_gruvbox` |
+| Gruvbox Material | `light_gruvbox_material` | `dark_gruvbox_material` |
+| Kanagawa | `light_kanagawa_lotus` | `dark_kanagawa_wave` |
+| Rosé Pine | `light_rose_pine_dawn` | `dark_rose_pine` |
+| Dracula | | `dark_dracula` |
+| Nord | | `dark_nord` |
+| Everforest | `light_everforest` | |
+| One Half | `light_one_half` | |
+| Melange | `light_melange` | |
+| Zenbones | `light_zenbones` | |
+
+The themes that are not GitHub's keep their own backgrounds, and their other
+colours are darkened or lightened where text would otherwise be hard to read.
+Printing always gives dark text on white paper.
 
 ## Markdown
 
@@ -263,12 +283,22 @@ percentage of the screen:
 Each of the three also takes `onStartup` and `onNewWindow`; see
 [Startup and new windows](#startup-and-new-windows).
 
+## Built-in lenses
+
+`builtin` sets how the [Built-in lenses](./lenses.md#built-in-models) run
+their models in the [engine](./engines.md) extension.
+
+| Key | What it sets | Default |
+| --- | --- | --- |
+| `device` | `auto` lets the engine use the GPU it finds and moves to the processor when the GPU fails; `cpu` keeps the models on the processor from the start | `auto` |
+
 ## Mounts
 
 `mounts` lists sources of documents other than the disk — a knowledge base,
 a wiki — each read through a driver, a program of its own that Arto starts
-when the source is first opened and stops when Arto quits. Writing a driver
-is described in [Writing a driver](./drivers.md).
+when the source is first opened and stops when Arto quits. A driver is an
+[extension](./extensions.md) added in Preferences, or a program of the
+reader's own; writing one is described in [Writing a driver](./drivers.md).
 
 ```json
 {
@@ -278,6 +308,11 @@ is described in [Writing a driver](./drivers.md).
       "label": "Team wiki",
       "command": ["wiki-driver", "--stdio"],
       "settings": { "workspace": "acme" }
+    },
+    {
+      "id": "handbook",
+      "label": "Handbook",
+      "driver": "slite"
     }
   ]
 }
@@ -287,18 +322,18 @@ is described in [Writing a driver](./drivers.md).
 | --- | --- |
 | `id` | What the source is known by: letters, digits, `-` and `_`, unique among the mounts |
 | `label` | What the panel calls it |
-| `driver` | A driver included in Arto: `slite`. Omit `command` when using this |
-| `command` | An external driver: the program, then its arguments, run without a shell. Omit `driver` when using this |
-| `settings` | Handed to the driver as it is; what it may hold is the driver's to say |
+| `driver` | The id of the extension that is the driver, such as `slite`. Omit `command` when using this |
+| `command` | A driver of the reader's own: the program, then its arguments, run without a shell. Omit `driver` when using this |
+| `settings` | Handed to the driver; what it may hold is the driver's to say |
 
 Each source is shown in the panel's Places face below the folders, and its
 documents are read like files: they keep their place in the history, the
 stars and the highlights, as long as the mount keeps its `id`. Arto only
 reads a source, never writes to it. A mount with a mistake in it — an empty
 or repeated `id`, neither or both of `driver` and `command` — is left out,
-and the others still apply. Drivers can also be added, renamed and removed
-in Preferences > Drivers. An external driver's command and JSON settings
-can be edited there.
+and the others still apply. Sources can also be added, renamed, set up and
+removed in Preferences > Drivers. A secret saved there is kept in the
+system's credential store, not in this file.
 
 ## Editor support
 

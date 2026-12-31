@@ -122,7 +122,7 @@ arto page --output out.html docs/guide.md
 arto page --theme dark notes.md
 ```
 
-The page follows your `config.json` — its default theme and GitHub themes,
+The page follows your `config.json` — its default theme and colour themes,
 its typography, and its choices about what the renderer reads out of the
 Markdown. The theme is the configured default, not the one a window is
 showing or restored. `--theme` and `--no-auto-link-urls` override a setting
@@ -140,6 +140,10 @@ then loads them, and no longer blocks a script the Markdown carries.
 
 The same command is available as a standalone `arto-page` binary for machines
 without the app.
+
+`arto page --theme-licenses` prints where the themes that are not GitHub's
+come from, with the full text of their licences. The app shows the same under
+**About** in its preferences.
 
 ## Serving an agent
 
