@@ -4,8 +4,10 @@
 use super::*;
 use crate::mounts::fake::{entry, mount, signed_in_wiki, Fixture};
 use crate::watcher::Changes;
+use arto_extension::Store;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use tempfile::TempDir;
 
 fn wiki(key: &str) -> Location {
     Location::Remote(RemoteLocation::new("wiki", key))
@@ -519,7 +521,8 @@ fn a_mounted_source_keeps_nothing_on_this_disk_and_writes_nothing_back() {
 
 #[test]
 fn every_configured_mount_puts_its_top_in_the_panel() {
-    let roots = extra_roots_of(&[mount("wiki"), mount("kb")]);
+    let dir = TempDir::new().unwrap();
+    let roots = extra_roots_of(&[mount("wiki"), mount("kb")], &Store::new(dir.path()));
 
     assert_eq!(
         roots,
@@ -535,5 +538,24 @@ fn every_configured_mount_puts_its_top_in_the_panel() {
                 location: Location::Remote(RemoteLocation::new("kb", "")),
             },
         ]
+    );
+}
+
+#[test]
+fn a_source_whose_extension_is_not_installed_puts_nothing_in_the_panel() {
+    let dir = TempDir::new().unwrap();
+    let store = Store::new(dir.path());
+    crate::extensions::fake::install(&store, "kb", false, b"program");
+    let on = |extension: &str| crate::config::Mount {
+        driver: Some(extension.into()),
+        command: Vec::new(),
+        ..mount(extension)
+    };
+
+    let roots = extra_roots_of(&[mount("wiki"), on("kb"), on("team")], &store);
+
+    assert_eq!(
+        roots.iter().map(|root| root.id).collect::<Vec<_>>(),
+        ["wiki", "kb"]
     );
 }

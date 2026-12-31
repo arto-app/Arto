@@ -18,6 +18,7 @@ use crate::mounts::{reader_message, Failure, Listed, MountStatus, Registry, MOUN
 use crate::state::Unreadable;
 use crate::watcher::WatcherError;
 use arto_driver::{Entry, EntryKind};
+use arto_extension::Store;
 use arto_types::{Location, RemoteLocation};
 use parking_lot::Mutex;
 use percent_encoding::{percent_decode_str, percent_encode, NON_ALPHANUMERIC};
@@ -33,15 +34,23 @@ pub static MOUNT: LazyLock<MountSource> = LazyLock::new(|| {
     source
 });
 
-/// The roots the configured mounts put in the panel: one per mount, at the
-/// top of its source.
+/// The roots the configured mounts put in the panel: one per mount whose
+/// driver is there to be started, at the top of its source. A mount whose
+/// extension is not installed stays in the configuration, named in
+/// Preferences > Drivers and nowhere else, until the extension is added.
 pub(super) fn extra_roots() -> Vec<ExtraRoot> {
-    extra_roots_of(&crate::mounts::configured())
+    extra_roots_of(&crate::mounts::configured(), crate::extensions::store())
 }
 
-fn extra_roots_of(mounts: &[crate::config::Mount]) -> Vec<ExtraRoot> {
+fn extra_roots_of(mounts: &[crate::config::Mount], extensions: &Store) -> Vec<ExtraRoot> {
     mounts
         .iter()
+        .filter(|mount| {
+            mount
+                .driver
+                .as_ref()
+                .is_none_or(|id| extensions.get(id).is_some())
+        })
         .map(|mount| ExtraRoot {
             id: crate::mounts::intern(&mount.id),
             label: mount.label.clone(),

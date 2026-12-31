@@ -8,6 +8,7 @@ use arto_extension::{Error, Http, Installed, Kind, Offer, Releases, Store};
 use rust_i18n::t;
 use std::future::Future;
 use std::sync::LazyLock;
+use tokio::sync::broadcast;
 
 static STORE: LazyLock<Store> = LazyLock::new(|| Store::new(app_data_file("extensions")));
 
@@ -15,10 +16,12 @@ pub(crate) fn store() -> &'static Store {
     &STORE
 }
 
-/// Where to get the extension that takes the place of a driver Arto used to
-/// include, for a configuration written while it did.
-pub(crate) fn successor(driver: &str) -> Option<&'static str> {
-    (driver == "slite").then_some("arto-app/arto-driver-slite")
+static CHANGED: LazyLock<broadcast::Sender<()>> = LazyLock::new(|| broadcast::channel(16).0);
+
+/// Told whenever an extension was added or removed, for whatever is drawn
+/// from what is installed: the sources in the panel.
+pub(crate) fn changes() -> broadcast::Receiver<()> {
+    CHANGED.subscribe()
 }
 
 /// What `repository`, as the reader typed it, offers.
@@ -55,7 +58,7 @@ pub(crate) async fn install(offer: Offer) -> Result<Installed, Error> {
     finishing(async move {
         let installed = blocking(move || {
             let installed = store().install(&offer, &releases())?;
-            restart_sources(&installed.manifest.id);
+            sources_follow(&installed.manifest.id);
             store().sweep(&installed.manifest.id);
             Ok(installed)
         })
@@ -76,7 +79,7 @@ pub(crate) async fn remove(id: String) -> Result<(), Error> {
     finishing(async move {
         blocking(move || {
             store().remove(&id)?;
-            restart_sources(&id);
+            sources_follow(&id);
             store().sweep(&id);
             Ok(())
         })
@@ -101,12 +104,15 @@ fn releases() -> Releases<Http> {
     Releases::on_github(Http::secure())
 }
 
-fn restart_sources(id: &str) {
+/// Have the sources that use `id` start again from what is installed now,
+/// and the panel show them, or stop showing them, accordingly.
+fn sources_follow(id: &str) {
     for mount in crate::mounts::configured() {
         if mount.driver.as_deref() == Some(id) {
             crate::mounts::MOUNTS.restart(&mount.id);
         }
     }
+    let _ = CHANGED.send(());
 }
 
 async fn blocking<T: Send + 'static>(

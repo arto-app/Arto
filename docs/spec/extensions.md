@@ -34,10 +34,11 @@ installed one is removed, and a repository that has moved to another owner is
 reported rather than followed.
 
 Removing an extension keeps the sources that use it and their saved secrets.
-They cannot be read meanwhile, and work again once the extension is added
-back. Until then the panel and Preferences say which extension is missing.
-This is also what a source shows that was set up while Arto included the
-Slite driver.
+Until it is added back they are out of the panel, and Preferences > Drivers
+says which extension each is missing; a document of theirs that is already
+open, or reached from the history, the stars or a highlight, says the same.
+A source set up while Arto still included its driver waits for that
+driver's extension the same way.
 
 ## What an extension may do
 

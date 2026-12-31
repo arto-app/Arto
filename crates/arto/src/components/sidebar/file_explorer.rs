@@ -33,6 +33,22 @@ pub fn FileExplorer() -> Element {
         }
     });
 
+    // A source is in the panel while it is configured and its extension is
+    // installed, so a change to either redraws the sources here, in every
+    // window.
+    let mut extensions_revision = use_signal(|| 0u32);
+    use_future(move || async move {
+        let mut rx = crate::extensions::changes();
+        while rx.recv().await.is_ok() {
+            *extensions_revision.write() += 1;
+        }
+    });
+    let sources = use_memo(move || {
+        let _ = state.config_revision.read();
+        let _ = extensions_revision.read();
+        crate::sources::extra_roots()
+    });
+
     rsx! {
         div {
             class: "left-sidebar-explorer",
@@ -67,7 +83,7 @@ pub fn FileExplorer() -> Element {
 
             // What sources put in the panel of their own accord, each a
             // group of its own under the name it was given.
-            for root in crate::sources::extra_roots() {
+            for root in sources() {
                 RootGroup {
                     key: "{root.id}",
                     label: root.label.clone(),
