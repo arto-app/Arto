@@ -292,6 +292,46 @@ mod tests {
         seen("removing").await;
     }
 
+    /// A dotfile manager replaces the link rather than editing what it
+    /// points to. Where the new target is, however, is not watched: edits
+    /// there are seen once Arto starts with the link in place.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_link_pointed_elsewhere_while_running_is_seen_but_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let old_target = elsewhere.path().join("old.css");
+        let new_target = elsewhere.path().join("new.css");
+        std::fs::write(&old_target, "a {}").unwrap();
+        std::fs::write(&new_target, "b {}").unwrap();
+        let link = dir.path().join("custom.css");
+        std::os::unix::fs::symlink(&old_target, &link).unwrap();
+        let watched = watched_in(dir.path());
+        let mut changes = FILE_WATCHER
+            .watch_directory_non_recursive(dir.path().canonicalize().unwrap())
+            .unwrap();
+        FILE_WATCHER.settled().await;
+
+        let draft = dir.path().join("custom.css.tmp");
+        std::os::unix::fs::symlink(&new_target, &draft).unwrap();
+        std::fs::rename(&draft, &link).unwrap();
+
+        let told = tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(changed) = changes.recv().await {
+                if is_touched(&watched.stylesheet, &changed) {
+                    return true;
+                }
+            }
+            false
+        })
+        .await;
+        assert_eq!(told, Ok(true), "repointing the link was not seen");
+        assert!(!is_touched(
+            &watched.stylesheet,
+            &[new_target.canonicalize().unwrap()]
+        ));
+    }
+
     #[test]
     fn only_a_change_to_a_config_file_is_read_again() {
         let files = vec![

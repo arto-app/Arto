@@ -230,7 +230,10 @@ A `custom.css` next to `config.json` is your own stylesheet. Arto applies it
 after its own in every window — documents, Preferences, and the diagram,
 formula and image viewers — and when a document is printed. No setting turns
 it on: the file being there does. Saving it applies it to the windows already
-open, and removing or renaming it brings back Arto's own look.
+open, and removing or renaming it brings back Arto's own look. When it is a
+symlink it is followed where it leads, and the link may be replaced or
+repointed while Arto runs; an edit to the file it then points to is seen
+after a restart.
 
 The Appearance pane of the Preferences window shows where the file is and
 whether there is one. Editing it from there first makes one when there is
