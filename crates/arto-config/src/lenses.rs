@@ -132,7 +132,8 @@ pub struct Lens {
     /// instruction as more text to work on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
-    /// Where the agent's program is, when it is not found on its own.
+    /// Where the agent's program is, when it is not found on its own. A
+    /// leading `~` stands for the home directory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<PathBuf>,
     /// The system prompt a server is given with every request. A model

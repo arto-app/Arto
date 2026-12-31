@@ -12,9 +12,33 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DirectoryConfig {
-    /// The folder the first window works in, beside the places. `None` starts
-    /// with the places alone.
+    /// The folder the first window works in, beside the places, or `null` for
+    /// the places alone. A leading `~` stands for the home directory, so one
+    /// `config.json` names the same folder on every machine.
     pub default_directory: Option<PathBuf>,
     /// Behavior on app startup: "default" or "last_closed"
     pub on_startup: StartupBehavior,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use indoc::indoc;
+
+    #[test]
+    fn a_default_directory_under_tilde_is_saved_as_written() {
+        let json = indoc! {r#"
+            {
+              "defaultDirectory": "~/Documents/Arto",
+              "onStartup": "default"
+            }
+        "#};
+        let config: DirectoryConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            config.default_directory,
+            Some(PathBuf::from("~/Documents/Arto"))
+        );
+        let saved = serde_json::to_string_pretty(&config).unwrap();
+        assert_eq!(saved.trim(), json.trim());
+    }
 }
