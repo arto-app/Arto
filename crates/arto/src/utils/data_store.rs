@@ -8,7 +8,7 @@
 //! document they last read.
 
 use arto_config::Access;
-use parking_lot::{RwLock, RwLockReadGuard};
+use parking_lot::{RecursiveRwLock, RecursiveRwLockReadGuard};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -161,7 +161,11 @@ impl<T: Serialize + DeserializeOwned + Default> JsonFile<T> {
 /// A value every window shares, kept on disk, with word sent out whenever it
 /// changes so that open windows draw it again.
 pub(crate) struct Shared<T> {
-    value: RwLock<T>,
+    // Not a plain `RwLock`: a window reading the value asks it a second
+    // question before it lets go of the first answer, and a plain lock turns
+    // that second reader away once a change from another thread has begun
+    // waiting for the first to leave — which it never does.
+    value: RecursiveRwLock<T>,
     file: JsonFile<T>,
     changed: broadcast::Sender<()>,
 }
@@ -176,13 +180,13 @@ impl<T: Serialize + DeserializeOwned + Default> Shared<T> {
     /// `value`, kept in `file` from the next change on.
     pub fn new(file: JsonFile<T>, value: T) -> Self {
         Self {
-            value: RwLock::new(value),
+            value: RecursiveRwLock::new(value),
             file,
             changed: broadcast::channel(16).0,
         }
     }
 
-    pub fn read(&self) -> RwLockReadGuard<'_, T> {
+    pub fn read(&self) -> RecursiveRwLockReadGuard<'_, T> {
         self.value.read()
     }
 
@@ -213,7 +217,7 @@ impl<T: Serialize + DeserializeOwned + Default> Shared<T> {
     /// Write the value out as it stands, without announcing anything: for a
     /// change [`Shared::update`] was told to keep in memory alone.
     pub fn save(&self) {
-        self.save_locked(&self.value.read());
+        self.save_locked(&self.read());
     }
 
     fn save_locked(&self, value: &T) {
@@ -420,6 +424,29 @@ mod tests {
             list(&["a"])
         );
         assert!(changed.try_recv().is_err());
+    }
+
+    /// A window asks the value a second question while it still holds the
+    /// first answer, and another thread's change arrives in between.
+    #[test]
+    fn a_value_being_read_can_be_read_again_while_a_change_waits() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared: &'static Shared<List> = Box::leak(Box::new(shared(&dir)));
+        let first = shared.read();
+        let change = std::thread::spawn(|| shared.update(|_| ((), false)));
+        // A change that has begun waiting for the readers to leave keeps a
+        // new upgradable reader out, whatever it lets plain readers do.
+        while let Some(upgradable) = shared.value.try_upgradable_read() {
+            drop(upgradable);
+            std::thread::yield_now();
+        }
+
+        let (answered, answer) = std::sync::mpsc::channel();
+        std::thread::spawn(move || answered.send(shared.read().items.len()));
+
+        assert_eq!(answer.recv_timeout(Duration::from_secs(10)), Ok(0));
+        drop(first);
+        change.join().unwrap();
     }
 
     #[test]
