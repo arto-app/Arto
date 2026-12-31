@@ -236,8 +236,7 @@ mod tests {
         let mut changes = FILE_WATCHER
             .watch_directory_non_recursive(directories.into_iter().next().unwrap())
             .unwrap();
-        // The watch starts on a thread of its own.
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        FILE_WATCHER.settled().await;
         let path = dir.path().join("custom.css");
         let draft = dir.path().join("custom.css.tmp");
 
