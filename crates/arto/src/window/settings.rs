@@ -3,8 +3,9 @@ use dioxus::prelude::*;
 use std::path::PathBuf;
 
 use crate::config::{
-    normalize_content_zoom, normalize_sidebar_zoom, NewWindowBehavior, StartupBehavior,
-    WindowDimension, WindowDimensionUnit, WindowPosition, WindowPositionMode, WindowSize, CONFIG,
+    expand_home, normalize_content_zoom, normalize_sidebar_zoom, NewWindowBehavior,
+    StartupBehavior, WindowDimension, WindowDimensionUnit, WindowPosition, WindowPositionMode,
+    WindowSize, CONFIG,
 };
 use crate::state::{PersistedState, Position, Size};
 use crate::theme::Theme;
@@ -282,14 +283,14 @@ pub fn get_directory_preference(is_first_window: bool) -> DirectoryPreference {
 
     let cfg = CONFIG.read();
     let directory: Option<PathBuf> = match cfg.directory.on_startup {
-        StartupBehavior::Default => cfg.directory.default_directory.clone(),
+        StartupBehavior::Default => cfg.directory.default_directory.as_deref().map(expand_home),
         StartupBehavior::LastClosed => resolve_from_state_or_persisted(
             |state| state.sidebar.read().primary_root().cloned(),
             |persisted| {
                 persisted
                     .directory
                     .clone()
-                    .or_else(|| cfg.directory.default_directory.clone())
+                    .or_else(|| cfg.directory.default_directory.as_deref().map(expand_home))
             },
         ),
     };

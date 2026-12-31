@@ -18,6 +18,11 @@ A save never leaves half a file behind. When `config.json` or
 place — the file it points to is the one written, its permissions are kept,
 and the link stays a link.
 
+A path in it — `directory.defaultDirectory`, a lens's `program` — may start
+with `~`, which stands for the home directory, so the same file names the
+same folder on machines whose home directories differ. The path is kept as
+written: Preferences shows it with the `~` and saves it back the same way.
+
 Every section may be left out and takes its defaults. Most keys inside a
 section may be left out too; the few a section must have once it is written
 are the ones the [schema](#editor-support) marks as required.
@@ -92,7 +97,7 @@ the Finder or Explorer — opens in:
 
 | Key | What it sets | Default |
 | --- | --- | --- |
-| `defaultDirectory` | A folder the first window starts in, or `null` for the places alone | `null` |
+| `defaultDirectory` | A folder the first window starts in, or `null` for the places alone; `~` is the home directory | `null` |
 | `onStartup` | See [Startup and new windows](#startup-and-new-windows) | `default` |
 
 A new window takes its folders from the command that opened it: New Window

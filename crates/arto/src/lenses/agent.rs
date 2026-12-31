@@ -26,7 +26,7 @@ mod codex;
 mod ollama;
 mod openai;
 
-use arto_config::{AgentReach, Lens, LensAgent, LensCapability};
+use arto_config::{expand_home, AgentReach, Lens, LensAgent, LensCapability};
 use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -280,7 +280,8 @@ pub(crate) fn invocation(lens: &Lens) -> Invocation {
         (AgentReach::Program { name }, Adapter::Program(program_agent)) => {
             let program = lens
                 .program
-                .clone()
+                .as_deref()
+                .map(expand_home)
                 .or_else(|| find_program(name))
                 .unwrap_or_else(|| PathBuf::from(name));
             let mut argv = vec![program.to_string_lossy().into_owned()];
